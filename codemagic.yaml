@@ -1,0 +1,24 @@
+workflows:
+  android-debug:
+    name: MonterSieci Android debug APK
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      java: 17
+    scripts:
+      - name: Restore binary files
+        script: |
+          flutter create --platforms=android,ios --project-name montersieci_wifi_tester --org pl.montersieci .
+          base64 -D -i assets/icon-1024.png.base64.txt -o /tmp/icon-1024.png
+          for pair in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do set -- $pair; sips -z $2 $2 /tmp/icon-1024.png --out android/app/src/main/res/mipmap-$1/ic_launcher.png; done
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Analyze
+        script: flutter analyze
+      - name: Test
+        script: flutter test
+      - name: Build debug APK
+        script: flutter build apk --debug
+    artifacts:
+      - build/app/outputs/flutter-apk/app-debug.apk

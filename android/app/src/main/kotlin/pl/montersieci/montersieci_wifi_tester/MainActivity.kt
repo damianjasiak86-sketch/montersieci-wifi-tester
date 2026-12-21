@@ -1,0 +1,147 @@
+package pl.montersieci.montersieci_wifi_tester
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.wifi.WifiManager
+import android.os.Build
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.util.concurrent.Executors
+import kotlin.math.abs
+
+class MainActivity : FlutterActivity() {
+    private val executor = Executors.newSingleThreadExecutor()
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pl.montersieci/network")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "consumeFirstRun" -> {
+                        val prefs = getSharedPreferences("montersieci", Context.MODE_PRIVATE)
+                        val first = prefs.getBoolean("firstRun", true)
+                        if (first) prefs.edit().putBoolean("firstRun", false).apply()
+                        result.success(first)
+                    }
+                    "getNetworkInfo" -> executor.execute {
+                        val info = collectNetworkInfo()
+                        runOnUiThread { result.success(info) }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun collectNetworkInfo(): Map<String, Any?> {
+        val out = mutableMapOf<String, Any?>()
+        val locationGranted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        out["locationPermissionGranted"] = locationGranted
+        if (!locationGranted) {
+            runOnUiThread {
+                ActivityCompat.requestPermissions(
+                    this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 41
+                )
+            }
+        }
+
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        @Suppress("DEPRECATION")
+        val info = wifi.connectionInfo
+        if (info != null) {
+            val ssid = info.ssid?.trim('"')
+            if (!ssid.isNullOrEmpty() && ssid != "<unknown ssid>") out["ssid"] = ssid
+            if (info.bssid != null && info.bssid != "02:00:00:00:00:00") out["bssid"] = info.bssid
+            if (info.rssi != -127) out["rssiDbm"] = info.rssi
+            if (info.frequency > 0) out["frequencyMhz"] = info.frequency
+            if (info.linkSpeed > 0) out["linkSpeedMbps"] = info.linkSpeed
+            if (Build.VERSION.SDK_INT >= 30) {
+                val std = info.wifiStandard
+                if (std > 0) out["wifiStandard"] = std
+            }
+            if (Build.VERSION.SDK_INT >= 31) {
+                out["security"] = when (info.currentSecurityType) {
+                    0 -> "Otwarta"
+                    1 -> "WEP"
+                    2 -> "WPA2"
+                    3 -> "WPA2-EAP"
+                    4 -> "WPA3"
+                    5 -> "WPA3-EAP"
+                    6 -> "WAPI"
+                    7 -> "OWE"
+                    else -> null
+                }
+            }
+        }
+
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork
+        val props: LinkProperties? = network?.let { cm.getLinkProperties(it) }
+        if (props != null) {
+            for (la in props.linkAddresses) {
+                val addr = la.address
+                if (addr is Inet4Address) {
+                    out["ipAddress"] = addr.hostAddress
+                    out["prefixLength"] = la.prefixLength
+                    break
+                }
+            }
+            val dns = props.dnsServers.mapNotNull { it.hostAddress }
+            if (dns.isNotEmpty()) out["dnsServers"] = dns
+            for (route in props.routes) {
+                val gw = route.gateway
+                if (route.isDefaultRoute && gw is Inet4Address) {
+                    out["gateway"] = gw.hostAddress
+                    break
+                }
+            }
+        }
+        @Suppress("DEPRECATION")
+        val dhcp = wifi.dhcpInfo
+        if (dhcp != null) {
+            if (out["gateway"] == null && dhcp.gateway != 0) out["gateway"] = intToIp(dhcp.gateway)
+            if (out["dnsServers"] == null && dhcp.dns1 != 0) {
+                out["dnsServers"] = listOf(intToIp(dhcp.dns1))
+            }
+            if (out["ipAddress"] == null && dhcp.ipAddress != 0) {
+                out["ipAddress"] = intToIp(dhcp.ipAddress)
+            }
+        }
+
+        val gateway = out["gateway"] as? String
+        if (gateway != null) {
+            val times = mutableListOf<Double>()
+            var lost = 0
+            repeat(3) {
+                val start = System.nanoTime()
+                val ok = try {
+                    InetAddress.getByName(gateway).isReachable(1000)
+                } catch (e: Exception) {
+                    false
+                }
+                if (ok) times.add((System.nanoTime() - start) / 1_000_000.0) else lost++
+            }
+            if (times.isNotEmpty()) {
+                out["pingMs"] = times.average()
+                if (times.size > 1) {
+                    out["jitterMs"] = times.zipWithNext { a, b -> abs(a - b) }.average()
+                }
+            }
+            out["lossPercent"] = lost * 100.0 / 3.0
+        }
+        return out
+    }
+
+    private fun intToIp(value: Int): String =
+        listOf(value and 0xff, value shr 8 and 0xff, value shr 16 and 0xff, value shr 24 and 0xff)
+            .joinToString(".")
+}
