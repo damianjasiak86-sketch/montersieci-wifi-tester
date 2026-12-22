@@ -22,3 +22,23 @@ workflows:
         script: flutter build apk --debug
     artifacts:
       - build/app/outputs/flutter-apk/app-debug.apk
+  ios-check:
+    name: MonterSieci iOS compile check
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Restore binary files
+        script: |
+          flutter create --platforms=android,ios --project-name montersieci_wifi_tester --org pl.montersieci .
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Analyze
+        script: flutter analyze
+      - name: Test
+        script: flutter test
+      - name: Build iOS without signing
+        script: flutter build ios --debug --no-codesign
