@@ -1,0 +1,348 @@
+// Wbudowana baza specyfikacji popularnych w Polsce routerów/AP/mesh.
+// Działa offline. Wartości tylko tam, gdzie są pewne; pole puste =
+// „brak danych”, nie zgadujemy. Źródło: dane producentów, stan 2026-12-28.
+
+class HardwareSpec {
+  const HardwareSpec({
+    required this.manufacturer,
+    required this.model,
+    required this.wifiGeneration,
+    required this.bandsAndSpeeds,
+    required this.ports,
+    this.poe,
+    required this.defaultPanel,
+    required this.manufacturerUrl,
+    this.aliases = const [],
+  });
+
+  final String manufacturer;
+  final String model;
+  final String wifiGeneration;
+  final String bandsAndSpeeds;
+  final String ports;
+  final String? poe;
+  final String defaultPanel;
+  final String manufacturerUrl;
+  final List<String> aliases;
+
+  String get displayName => '$manufacturer $model';
+}
+
+const hardwareDbDate = '2026-12-28';
+
+const List<HardwareSpec> hardwareDb = [
+  HardwareSpec(
+    manufacturer: 'TP-Link',
+    model: 'Archer AX55',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.0.1 albo tplinkwifi.net',
+    manufacturerUrl: 'https://www.tp-link.com/pl/',
+  ),
+  HardwareSpec(
+    manufacturer: 'TP-Link',
+    model: 'Archer C6',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.0.1 albo tplinkwifi.net',
+    manufacturerUrl: 'https://www.tp-link.com/pl/',
+  ),
+  HardwareSpec(
+    manufacturer: 'TP-Link',
+    model: 'Archer BE550',
+    wifiGeneration: 'WiFi 7',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2880 Mb/s + 6 GHz do 5760 Mb/s (BE9300)',
+    ports: '4× LAN 2,5 Gb/s, 1× WAN 2,5 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.0.1 albo tplinkwifi.net',
+    manufacturerUrl: 'https://www.tp-link.com/pl/',
+  ),
+  HardwareSpec(
+    manufacturer: 'TP-Link',
+    model: 'Deco X50',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), mesh',
+    ports: '3× 1 Gb/s (WAN/LAN automatycznie) na węzeł',
+    poe: 'brak (wersja Deco X50-PoE ma PoE)',
+    defaultPanel: 'aplikacja Deco, zwykle 192.168.68.1',
+    manufacturerUrl: 'https://www.tp-link.com/pl/',
+    aliases: ['Deco X50', 'X50'],
+  ),
+  HardwareSpec(
+    manufacturer: 'TP-Link',
+    model: 'Deco M4',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), mesh',
+    ports: '2× 1 Gb/s (WAN/LAN automatycznie) na węzeł',
+    poe: 'brak',
+    defaultPanel: 'aplikacja Deco, zwykle 192.168.68.1',
+    manufacturerUrl: 'https://www.tp-link.com/pl/',
+    aliases: ['Deco M4', 'M4R'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AX58U',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AX58U', 'AX58U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AX86U',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 861 Mb/s + 5 GHz do 4804 Mb/s (AX5700)',
+    ports: '4× LAN 1 Gb/s, 1× 2,5 Gb/s (WAN/LAN), 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AX86U', 'AX86U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'ZenWiFi XD4',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800), AiMesh',
+    ports: '1× LAN 1 Gb/s, 1× WAN 1 Gb/s na węzeł',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['ZenWiFi XD4', 'XD4'],
+  ),
+  HardwareSpec(
+    manufacturer: 'FRITZ!',
+    model: 'FRITZ!Box 7590 AX',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 600 Mb/s + 5 GHz do 2400 Mb/s (AX3000)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, DSL',
+    poe: 'brak',
+    defaultPanel: '192.168.178.1 albo fritz.box',
+    manufacturerUrl: 'https://pl.avm.de/',
+    aliases: ['7590 AX', 'FRITZ!Box 7590'],
+  ),
+  HardwareSpec(
+    manufacturer: 'FRITZ!',
+    model: 'FRITZ!Box 7530 AX',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 600 Mb/s + 5 GHz do 1200 Mb/s (AX1800)',
+    ports: '4× LAN 1 Gb/s (LAN1 może być WAN), DSL',
+    poe: 'brak',
+    defaultPanel: '192.168.178.1 albo fritz.box',
+    manufacturerUrl: 'https://pl.avm.de/',
+    aliases: ['7530 AX', 'FRITZ!Box 7530'],
+  ),
+  HardwareSpec(
+    manufacturer: 'Netgear',
+    model: 'Orbi RBK752',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds:
+        '2,4 GHz do 600 + 5 GHz do 1200 + 5 GHz do 2400 Mb/s (AX4200), mesh',
+    ports: 'router: 3× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo orbilogin.com',
+    manufacturerUrl: 'https://www.netgear.com/pl/',
+    aliases: ['Orbi RBK752', 'RBR750', 'RBK752'],
+  ),
+  HardwareSpec(
+    manufacturer: 'Netgear',
+    model: 'Nighthawk RAX50',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 600 Mb/s + 5 GHz do 4800 Mb/s (AX5400)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo routerlogin.net',
+    manufacturerUrl: 'https://www.netgear.com/pl/',
+    aliases: ['RAX50', 'Nighthawk RAX50'],
+  ),
+  HardwareSpec(
+    manufacturer: 'Xiaomi',
+    model: 'Router AX3000',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)',
+    ports: '3× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.31.1 albo miwifi.com',
+    manufacturerUrl: 'https://www.mi.com/pl/',
+    aliases: ['Xiaomi AX3000', 'RA80', 'Mi Router AX3000'],
+  ),
+  HardwareSpec(
+    manufacturer: 'Xiaomi',
+    model: 'Mi Router 4A Gigabit',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)',
+    ports: '2× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.31.1 albo miwifi.com',
+    manufacturerUrl: 'https://www.mi.com/pl/',
+    aliases: ['Mi Router 4A', 'R4A'],
+  ),
+  HardwareSpec(
+    manufacturer: 'Huawei',
+    model: 'AX3',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)',
+    ports: '4× 1 Gb/s (WAN/LAN automatycznie)',
+    poe: 'brak',
+    defaultPanel: '192.168.3.1',
+    manufacturerUrl: 'https://consumer.huawei.com/pl/',
+    aliases: ['Huawei AX3', 'WS7100'],
+  ),
+  HardwareSpec(
+    manufacturer: 'Mercusys',
+    model: 'MR70X',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)',
+    ports: '2× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo mwlogin.net',
+    manufacturerUrl: 'https://www.mercusys.com/pl/',
+    aliases: ['MR70X'],
+  ),
+  HardwareSpec(
+    manufacturer: 'Tenda',
+    model: 'RX9 Pro',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)',
+    ports: '3× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.0.1 albo tendawifi.com',
+    manufacturerUrl: 'https://www.tendacn.com/pl/',
+    aliases: ['RX9 Pro', 'RX9'],
+  ),
+  HardwareSpec(
+    manufacturer: 'Ubiquiti',
+    model: 'UniFi U6 Pro',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 573 Mb/s + 5 GHz do 4800 Mb/s, punkt dostępowy',
+    ports: '1× 1 Gb/s',
+    poe: 'PoE 802.3af (zasilanie przez Ethernet)',
+    defaultPanel: 'kontroler UniFi (AP nie ma własnego panelu WWW)',
+    manufacturerUrl: 'https://ui.com/pl/',
+    aliases: ['U6 Pro', 'U6-Pro'],
+  ),
+  HardwareSpec(
+    manufacturer: 'Ubiquiti',
+    model: 'UniFi Dream Machine',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 1733 Mb/s (AC1733)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 (UniFi OS)',
+    manufacturerUrl: 'https://ui.com/pl/',
+    aliases: ['Dream Machine', 'UDM'],
+  ),
+  HardwareSpec(
+    manufacturer: 'MikroTik',
+    model: 'hAP ax2',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)',
+    ports: '5× 1 Gb/s (ether1 zwykle WAN)',
+    poe: 'PoE-in pasywne 18-28 V (ether1)',
+    defaultPanel: '192.168.88.1 (WebFig/WinBox)',
+    manufacturerUrl: 'https://mikrotik.com/',
+    aliases: ['hAP ax2', 'C52iG'],
+  ),
+  HardwareSpec(
+    manufacturer: 'MikroTik',
+    model: 'hAP ac2',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)',
+    ports: '5× 1 Gb/s (ether1 zwykle WAN)',
+    poe: 'PoE-in pasywne 18-28 V (ether1)',
+    defaultPanel: '192.168.88.1 (WebFig/WinBox)',
+    manufacturerUrl: 'https://mikrotik.com/',
+    aliases: ['hAP ac2', 'RBD52G'],
+  ),
+  HardwareSpec(
+    manufacturer: 'D-Link',
+    model: 'DIR-853',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 400 Mb/s + 5 GHz do 867 Mb/s (AC1300)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.0.1',
+    manufacturerUrl: 'https://www.dlink.com/pl/pl/',
+    aliases: ['DIR-853'],
+  ),
+];
+
+String _normalize(String s) =>
+    s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+/// Dopasowanie modelu z tekstu (UPnP, tytuł panelu, hostname) do bazy.
+/// Zwraca wpis tylko przy wyraźnym dopasowaniu nazwy modelu/aliasu.
+HardwareSpec? matchHardware(String? text) {
+  if (text == null || text.trim().isEmpty) return null;
+  final haystack = _normalize(text);
+  HardwareSpec? best;
+  var bestLength = 0;
+  for (final spec in hardwareDb) {
+    final candidates = [spec.model, spec.displayName, ...spec.aliases];
+    for (final candidate in candidates) {
+      final needle = _normalize(candidate);
+      if (needle.length >= 4 &&
+          haystack.contains(needle) &&
+          needle.length > bestLength) {
+        best = spec;
+        bestLength = needle.length;
+      }
+    }
+  }
+  return best;
+}
+
+/// Rozpoznanie producenta z tekstu, gdy modelu nie ma w bazie.
+String? matchManufacturer(String? text) {
+  if (text == null) return null;
+  final t = text.toLowerCase();
+  const brands = {
+    'tp-link': 'TP-Link',
+    'tplink': 'TP-Link',
+    'deco': 'TP-Link Deco',
+    'asus': 'ASUS',
+    'fritz': 'FRITZ! (AVM)',
+    'avm': 'FRITZ! (AVM)',
+    'netgear': 'Netgear',
+    'orbi': 'Netgear Orbi',
+    'xiaomi': 'Xiaomi',
+    'miwifi': 'Xiaomi',
+    'huawei': 'Huawei',
+    'mercusys': 'Mercusys',
+    'tenda': 'Tenda',
+    'ubiquiti': 'Ubiquiti UniFi',
+    'unifi': 'Ubiquiti UniFi',
+    'mikrotik': 'MikroTik',
+    'routeros': 'MikroTik',
+    'd-link': 'D-Link',
+    'linksys': 'Linksys',
+    'funbox': 'Orange FunBox',
+    'zyxel': 'Zyxel',
+    'cudy': 'Cudy',
+    'keenetic': 'Keenetic',
+    'synology': 'Synology',
+  };
+  for (final entry in brands.entries) {
+    if (t.contains(entry.key)) return entry.value;
+  }
+  return null;
+}
+
+/// Wyszukiwarka modeli w bazie (poprawka ręczna montera).
+List<HardwareSpec> searchHardware(String query) {
+  final q = _normalize(query);
+  if (q.isEmpty) return hardwareDb;
+  return hardwareDb
+      .where(
+        (s) =>
+            _normalize(s.displayName).contains(q) ||
+            s.aliases.any((a) => _normalize(a).contains(q)),
+      )
+      .toList();
+}

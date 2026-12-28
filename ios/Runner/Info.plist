@@ -70,5 +70,22 @@
 	<string>MonterSieci odczytuje nazwę sieci WiFi klienta (SSID). iOS wymaga do tego zgody na lokalizację; aplikacja nie śledzi położenia.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MonterSieci sprawdza urządzenia w sieci lokalnej klienta podczas pomiaru.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_http._tcp</string>
+		<string>_airplay._tcp</string>
+		<string>_googlecast._tcp</string>
+		<string>_ipp._tcp</string>
+		<string>_printer._tcp</string>
+		<string>_smb._tcp</string>
+		<string>_rtsp._tcp</string>
+		<string>_ssh._tcp</string>
+		<string>_hap._tcp</string>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

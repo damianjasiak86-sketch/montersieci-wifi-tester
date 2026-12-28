@@ -2,6 +2,8 @@ import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'devices.dart';
+import 'hardware_db.dart';
 import 'network_info.dart';
 import 'score.dart';
 
@@ -56,6 +58,7 @@ class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   CurrentNetwork? _network;
   bool _loading = true;
+  ScanResult? _scanResult;
   final _service = NetworkService();
 
   @override
@@ -115,12 +118,17 @@ class _HomeShellState extends State<HomeShell> {
       StartPage(
         network: _network,
         loading: _loading,
+        scanResult: _scanResult,
         onRefresh: _refresh,
         onNewSurvey: () => setState(() => _tab = 1),
       ),
       const SurveyPage(),
-      const DevicesPage(),
-      HardwarePage(network: _network),
+      DevicesPage(
+        network: _network,
+        scanResult: _scanResult,
+        onScanResult: (result) => setState(() => _scanResult = result),
+      ),
+      HardwarePage(network: _network, scanResult: _scanResult),
       const ReportPage(),
     ];
     return Scaffold(
@@ -273,12 +281,14 @@ class StartPage extends StatelessWidget {
     super.key,
     required this.network,
     required this.loading,
+    required this.scanResult,
     required this.onRefresh,
     required this.onNewSurvey,
   });
 
   final CurrentNetwork? network;
   final bool loading;
+  final ScanResult? scanResult;
   final Future<void> Function() onRefresh;
   final VoidCallback onNewSurvey;
 
@@ -479,7 +489,20 @@ class StartPage extends StatelessWidget {
                 : () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => ScoreDetailPage(score: net.buildScore()),
+                      builder: (_) => ScoreDetailPage(
+                        score: net.buildScore(
+                          devicesScore: scanResult?.reachabilityScore,
+                          devicesDetail: scanResult == null
+                              ? null
+                              : 'Skan urządzeń: znaleziono '
+                                    '${scanResult!.devices.length}, '
+                                    'odpowiada '
+                                    '${scanResult!.devices.where((d) => d.responds).length}. '
+                                    'Lista z telefonu montera; uśpione '
+                                    'albo w innej podsieci/VLAN mogą '
+                                    'się nie pokazać.',
+                        ),
+                      ),
                     ),
                   ),
             child: const Padding(
@@ -1023,98 +1046,893 @@ class _SurveyPageState extends State<SurveyPage> {
   }
 }
 
-class DevicesPage extends StatelessWidget {
-  const DevicesPage({super.key});
+IconData deviceTypeIcon(DeviceType type) => switch (type) {
+  DeviceType.router => Icons.router,
+  DeviceType.camera => Icons.videocam_outlined,
+  DeviceType.recorder => Icons.dvr_outlined,
+  DeviceType.printer => Icons.print_outlined,
+  DeviceType.tv => Icons.tv_outlined,
+  DeviceType.nas => Icons.storage_outlined,
+  DeviceType.computer => Icons.computer_outlined,
+  DeviceType.phone => Icons.smartphone_outlined,
+  DeviceType.iot => Icons.sensors_outlined,
+  DeviceType.webPanel => Icons.language_outlined,
+  DeviceType.unknown => Icons.device_unknown_outlined,
+};
+
+class DevicesPage extends StatefulWidget {
+  const DevicesPage({
+    super.key,
+    required this.network,
+    required this.scanResult,
+    required this.onScanResult,
+  });
+
+  final CurrentNetwork? network;
+  final ScanResult? scanResult;
+  final void Function(ScanResult) onScanResult;
+
+  @override
+  State<DevicesPage> createState() => _DevicesPageState();
+}
+
+class _DevicesPageState extends State<DevicesPage> {
+  final _scanner = DeviceScanner();
+  final _searchController = TextEditingController();
+  bool _scanning = false;
+  ScanProgress? _progress;
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _scan() async {
+    if (_scanning) return;
+    setState(() {
+      _scanning = true;
+      _progress = null;
+    });
+    final net = widget.network;
+    final result = await _scanner.scan(
+      phoneIp: net?.ipAddress,
+      prefixLength: net?.prefixLength,
+      gatewayIp: net?.gateway,
+      onProgress: (progress) {
+        if (mounted) setState(() => _progress = progress);
+      },
+    );
+    if (!mounted) return;
+    setState(() => _scanning = false);
+    widget.onScanResult(result);
+  }
+
+  List<NetworkDevice> get _filtered {
+    final devices = widget.scanResult?.devices ?? const <NetworkDevice>[];
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return devices;
+    return devices.where((d) {
+      return d.displayName.toLowerCase().contains(q) ||
+          d.ip.contains(q) ||
+          d.classification.type.label.toLowerCase().contains(q) ||
+          (d.hostname?.toLowerCase().contains(q) ?? false) ||
+          (d.manufacturer?.toLowerCase().contains(q) ?? false) ||
+          (d.modelName?.toLowerCase().contains(q) ?? false);
+    }).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(14),
-      children: [
-        const Text(
-          'Urządzenia w sieci',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 12),
-        const TextField(
-          enabled: false,
-          decoration: InputDecoration(
-            hintText: 'Szukaj urządzenia, np. kamera, drukarka (etap 2)',
-            prefixIcon: Icon(Icons.search),
-            border: OutlineInputBorder(),
+    final result = widget.scanResult;
+    final devices = _filtered;
+    return RefreshIndicator(
+      onRefresh: _scan,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(14),
+        children: [
+          const Text(
+            'Urządzenia w sieci',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
           ),
-        ),
-        const SizedBox(height: 12),
-        const StageNote(
-          'Etap 2 budowy: skan podsieci telefonu, usługi mDNS/SSDP, typy urządzeń '
-          '(kamera, drukarka, TV, rejestrator, NAS) i karta urządzenia. '
-          'Lista pokaże urządzenia widoczne z telefonu montera; uśpione, '
-          'z firewallem albo w innej podsieci/VLAN mogą się nie pokazać.',
-        ),
-        const SizedBox(height: 12),
-        FilledButton.icon(
-          onPressed: null,
-          icon: const Icon(Icons.radar),
-          label: const Text('Skanuj urządzenia (etap 2)'),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-        ),
-      ],
+          const SizedBox(height: 4),
+          const Text(
+            'Urządzenia widoczne z telefonu montera w tej podsieci. '
+            'Uśpione, z firewallem albo w innej podsieci/VLAN mogą się '
+            'nie pokazać — brak na liście nie dowodzi, że ich nie ma.',
+            style: TextStyle(color: muted, fontSize: 14),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: _scanning ? null : _scan,
+            icon: _scanning
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.radar),
+            label: Text(
+              _scanning ? 'Skanuję urządzenia…' : 'Skanuj urządzenia',
+            ),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(58),
+              backgroundColor: cyan,
+              foregroundColor: const Color(0xFF04263B),
+              textStyle: const TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+          if (_scanning) ...[
+            const SizedBox(height: 12),
+            LinearProgressIndicator(
+              value: _progress == null || _progress!.total == 0
+                  ? null
+                  : _progress!.checked / _progress!.total,
+              minHeight: 10,
+              backgroundColor: const Color(0xFF223A5E),
+              valueColor: const AlwaysStoppedAnimation<Color>(green),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _progress == null
+                  ? 'Sprawdzam adresy w podsieci, usługi SSDP i mDNS…'
+                  : 'Sprawdzone adresy: ${_progress!.checked}/${_progress!.total} '
+                        '· znalezione urządzenia: ${_progress!.found}',
+              style: const TextStyle(color: muted, fontSize: 15),
+            ),
+          ],
+          if (result != null && !_scanning) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Znaleziono urządzeń: ${result.devices.length} '
+              '(sprawdzono ${result.checkedHosts} adresów). '
+              '${result.subnetDescription}',
+              style: const TextStyle(color: muted, fontSize: 14),
+            ),
+          ],
+          const SizedBox(height: 14),
+          TextField(
+            controller: _searchController,
+            onChanged: (value) => setState(() => _query = value),
+            decoration: InputDecoration(
+              hintText: 'Szukaj: nazwa, adres IP, typ, np. kamera',
+              prefixIcon: const Icon(Icons.search),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (result == null && !_scanning)
+            const StageNote(
+              'Jeszcze nie skanowano. Podłącz telefon do WiFi klienta '
+              'i dotknij „Skanuj urządzenia”. Skan sprawdza porty TCP, '
+              'usługi SSDP/UPnP i mDNS/Bonjour oraz nazwy z odwrotnego DNS. '
+              'Bez logowania do urządzeń, nic nie wychodzi do chmury.',
+            )
+          else if (devices.isEmpty && !_scanning)
+            const StageNote(
+              'Nic nie znaleziono dla tego zapytania. Sprawdź, czy telefon '
+              'jest w sieci klienta, i spróbuj ponownie — urządzenia uśpione '
+              'albo w innej podsieci/VLAN mogą się nie pokazać.',
+            )
+          else
+            for (final device in devices) ...[
+              _DeviceTile(
+                device: device,
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => DeviceDetailPage(
+                        device: device,
+                        dnsServers: widget.network?.dnsServers ?? const [],
+                      ),
+                    ),
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+        ],
+      ),
     );
   }
 }
 
-class HardwarePage extends StatelessWidget {
-  const HardwarePage({super.key, required this.network});
+class _DeviceTile extends StatelessWidget {
+  const _DeviceTile({required this.device, required this.onTap});
 
-  final CurrentNetwork? network;
+  final NetworkDevice device;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final classification = device.classification;
+    final services = device.serviceLabels;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(17),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0A1E4D),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: navyBorder),
+                ),
+                child: Icon(
+                  deviceTypeIcon(classification.type),
+                  color: cyan,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      device.displayName,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${device.ip} · ${classification.type.label}',
+                      style: const TextStyle(color: muted, fontSize: 15),
+                    ),
+                    if (device.manufacturer != null || device.modelName != null)
+                      Text(
+                        [
+                          device.manufacturer,
+                          device.modelName,
+                        ].whereType<String>().join(' '),
+                        style: const TextStyle(color: muted, fontSize: 14),
+                      ),
+                    if (services.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final service in services.take(6))
+                            Chip(
+                              label: Text(
+                                service,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: const Color(0xFF0A1E42),
+                              side: const BorderSide(color: navyBorder),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Icon(
+                          device.responds
+                              ? Icons.check_circle
+                              : Icons.help_outline,
+                          color: device.responds ? green : orange,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          device.responds ? 'odpowiada' : 'nie odpowiada',
+                          style: TextStyle(
+                            color: device.responds ? green : orange,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        sourceChip(DataSource.detected),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class DeviceDetailPage extends StatefulWidget {
+  const DeviceDetailPage({
+    super.key,
+    required this.device,
+    required this.dnsServers,
+  });
+
+  final NetworkDevice device;
+  final List<String> dnsServers;
+
+  @override
+  State<DeviceDetailPage> createState() => _DeviceDetailPageState();
+}
+
+class _DeviceDetailPageState extends State<DeviceDetailPage> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _noteController;
+  double? _pingMs;
+  bool _pinging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(
+      text: widget.device.customName ?? '',
+    );
+    _noteController = TextEditingController(text: widget.device.note ?? '');
+    _pingMs = widget.device.tcpPingMs;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final device = widget.device;
+    device.customName = _nameController.text.trim().isEmpty
+        ? null
+        : _nameController.text.trim();
+    device.note = _noteController.text.trim().isEmpty
+        ? null
+        : _noteController.text.trim();
+    await LocalStore.set(
+      'device:${device.storageKey}',
+      '{"name":${_jsonString(device.customName)},"note":${_jsonString(device.note)}}',
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Zapisano na telefonie.')));
+    setState(() {});
+  }
+
+  String _jsonString(String? value) => value == null
+      ? 'null'
+      : '"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\n', '\\n')}"';
+
+  Future<void> _measurePing() async {
+    setState(() => _pinging = true);
+    final ms = await tcpPing(widget.device);
+    if (!mounted) return;
+    setState(() {
+      _pinging = false;
+      _pingMs = ms ?? _pingMs;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final device = widget.device;
+    final classification = device.classification;
+    return Scaffold(
+      appBar: AppBar(backgroundColor: navy, title: const Text('Urządzenie')),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          Row(
+            children: [
+              Icon(deviceTypeIcon(classification.type), color: cyan, size: 40),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      device.displayName,
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      '${classification.type.label} · '
+                      '${device.responds ? 'odpowiada' : 'nie odpowiada'}',
+                      style: const TextStyle(color: muted, fontSize: 15),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Column(
+                children: [
+                  DataRow(
+                    label: 'Adres IP',
+                    value: device.ip,
+                    source: DataSource.detected,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Nazwa w sieci (hostname)',
+                    value: device.hostname ?? device.friendlyName ?? 'nieznana',
+                    source:
+                        device.hostname != null || device.friendlyName != null
+                        ? DataSource.detected
+                        : DataSource.noMeasurement,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Typ urządzenia',
+                    value: classification.type.label,
+                    source: DataSource.inferred,
+                    detail: classification.basis,
+                  ),
+                  if (device.manufacturer != null ||
+                      device.modelName != null) ...[
+                    const Divider(height: 1, color: navyBorder),
+                    DataRow(
+                      label: 'Producent / model',
+                      value: [
+                        device.manufacturer,
+                        device.modelName,
+                      ].whereType<String>().join(' '),
+                      source: DataSource.detected,
+                      detail: 'z opisu UPnP urządzenia, bez logowania',
+                    ),
+                  ],
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Usługi i porty',
+                    value: device.serviceLabels.isEmpty
+                        ? 'nie wykryto'
+                        : device.serviceLabels.join(', '),
+                    source: device.serviceLabels.isEmpty
+                        ? DataSource.noMeasurement
+                        : DataSource.detected,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Ping z telefonu',
+                    value: _pingMs == null
+                        ? 'brak pomiaru'
+                        : '${_pingMs!.toStringAsFixed(0)} ms',
+                    source: _pingMs == null
+                        ? DataSource.noMeasurement
+                        : DataSource.measured,
+                    detail: 'metoda: czas nawiązania połączenia TCP',
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'DNS urządzenia',
+                    value: widget.dnsServers.isEmpty
+                        ? 'nieznany'
+                        : widget.dnsServers.join(', '),
+                    source: DataSource.inferred,
+                    detail:
+                        'wnioskowane z DHCP telefonu; telefon bezpośrednio '
+                        'nie widzi DNS innych urządzeń',
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  const DataRow(
+                    label: 'Adres MAC',
+                    value: 'ukryty przez system',
+                    source: DataSource.unavailable,
+                    detail:
+                        'Android/iOS zwykle nie udostępniają MAC innych '
+                        'urządzeń aplikacji',
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _pinging ? null : _measurePing,
+            icon: const Icon(Icons.speed_outlined),
+            label: Text(_pinging ? 'Mierzę…' : 'Zmierz ping (TCP)'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'Nazwa własna montera',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _nameController,
+            decoration: const InputDecoration(
+              hintText: 'np. Kamera wejście, Drukarka biuro',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Notatka',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _noteController,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              hintText: 'np. zasilanie PoE z switcha w szafie, port 3',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Nazwa i notatka zapisują się tylko na tym telefonie '
+            '(wpisane ręcznie). Zdjęcie i pinezka na planie wejdą w etapie 3.',
+            style: TextStyle(color: muted, fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _save,
+            icon: const Icon(Icons.save_outlined),
+            label: const Text('Zapisz nazwę i notatkę'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+              backgroundColor: cyan,
+              foregroundColor: const Color(0xFF04263B),
+              textStyle: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class HardwarePage extends StatefulWidget {
+  const HardwarePage({
+    super.key,
+    required this.network,
+    required this.scanResult,
+  });
+
+  final CurrentNetwork? network;
+  final ScanResult? scanResult;
+
+  @override
+  State<HardwarePage> createState() => _HardwarePageState();
+}
+
+class _HardwarePageState extends State<HardwarePage> {
+  PanelInfo? _panelInfo;
+  bool _checking = false;
+  bool _checked = false;
+  HardwareSpec? _manualSpec;
+  String _manualQuery = '';
+
+  NetworkDevice? get _gatewayDevice {
+    final devices = widget.scanResult?.devices ?? const <NetworkDevice>[];
+    for (final d in devices) {
+      if (d.isGateway) return d;
+    }
+    return null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadManual();
+  }
+
+  Future<void> _loadManual() async {
+    final name = await LocalStore.get('hardware:manualModel');
+    if (name == null || !mounted) return;
+    final spec = matchHardware(name);
+    if (spec != null) setState(() => _manualSpec = spec);
+  }
+
+  Future<void> _checkPanel() async {
+    final gateway = widget.network?.gateway;
+    if (gateway == null || _checking) return;
+    setState(() => _checking = true);
+    final info = await fetchPanelInfo(gateway);
+    if (!mounted) return;
+    setState(() {
+      _panelInfo = info;
+      _checking = false;
+      _checked = true;
+    });
+  }
+
+  Future<void> _chooseManual(HardwareSpec? spec) async {
+    setState(() => _manualSpec = spec);
+    await LocalStore.set('hardware:manualModel', spec?.displayName ?? '');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final net = widget.network;
+    final gatewayDevice = _gatewayDevice;
+    final upnpText = [
+      gatewayDevice?.manufacturer,
+      gatewayDevice?.modelName,
+      gatewayDevice?.friendlyName,
+      gatewayDevice?.hostname,
+    ].whereType<String>().join(' ');
+    final panelText = _panelInfo?.allText ?? '';
+    final detectedSpec = matchHardware(upnpText) ?? matchHardware(panelText);
+    final detectedManufacturer =
+        gatewayDevice?.manufacturer ??
+        matchManufacturer('$upnpText $panelText');
+    final spec = _manualSpec ?? detectedSpec;
+    final confidence = _manualSpec != null
+        ? 'wpisane ręcznie przez montera'
+        : detectedSpec != null && upnpText.isNotEmpty
+        ? 'wysoka: model z opisu UPnP bramy, dopasowany do bazy'
+        : detectedSpec != null
+        ? 'średnia: model z tytułu/nagłówków panelu WWW bramy'
+        : detectedManufacturer != null
+        ? 'niska: znany tylko producent, model niepewny'
+        : 'nie rozpoznano';
+
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
         const Text(
           'Sprzęt klienta',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 4),
+        const Text(
+          'Rozpoznawanie routera/AP bez logowania: opis UPnP/SSDP bramy, '
+          'tytuł i nagłówki panelu WWW oraz nazwa w sieci. '
+          'Specyfikacja z wbudowanej bazy offline.',
+          style: TextStyle(color: muted, fontSize: 14),
+        ),
+        const SizedBox(height: 14),
         Card(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            padding: const EdgeInsets.all(14),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                DataRow(
-                  label: 'Router / system mesh',
-                  value: 'jeszcze nie rozpoznano',
-                  source: DataSource.noMeasurement,
+                const Text(
+                  'Router / system mesh',
+                  style: TextStyle(color: muted, fontSize: 14),
                 ),
-                const Divider(height: 1, color: navyBorder),
+                const SizedBox(height: 4),
+                Text(
+                  spec?.displayName ??
+                      (detectedManufacturer != null
+                          ? '$detectedManufacturer (model nieznany)'
+                          : 'jeszcze nie rozpoznano'),
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Poziom pewności: $confidence',
+                  style: const TextStyle(color: cyan, fontSize: 14),
+                ),
+                const SizedBox(height: 10),
                 DataRow(
                   label: 'Adres / brama',
-                  value: network?.gateway ?? 'nieznana',
-                  source: network?.gateway != null
+                  value: net?.gateway ?? 'nieznana',
+                  source: net?.gateway != null
                       ? DataSource.detected
                       : DataSource.unavailable,
                 ),
                 const Divider(height: 1, color: navyBorder),
                 DataRow(
-                  label: 'Generacja WiFi',
-                  value: network?.generation ?? 'nieznana',
-                  source: network?.generation != null
+                  label: 'Generacja WiFi bieżącej sieci',
+                  value: net?.generation ?? 'nieznana na tym telefonie',
+                  source: net?.generation != null
                       ? DataSource.measured
                       : DataSource.unavailable,
                 ),
+                if (upnpText.isNotEmpty) ...[
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Opis UPnP bramy',
+                    value: upnpText,
+                    source: DataSource.detected,
+                  ),
+                ],
+                if (_panelInfo != null) ...[
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Panel WWW bramy',
+                    value: _panelInfo!.allText.isEmpty
+                        ? 'brak tytułu/nagłówków'
+                        : _panelInfo!.allText,
+                    source: DataSource.detected,
+                    detail: 'odczyt bez logowania (${_panelInfo!.scheme})',
+                  ),
+                ],
               ],
             ),
           ),
         ),
         const SizedBox(height: 12),
-        const StageNote(
-          'Etap 2 budowy: rozpoznawanie routera i modelu bez logowania '
-          '(UPnP/SSDP, mDNS, panel WWW, MAC, hostname), poziom pewności, '
-          'poprawka ręczna, skan tabliczki i „Informacje o sprzęcie” '
-          'z pełną specyfikacją producenta z bazy offline.',
+        FilledButton.icon(
+          onPressed: net?.gateway == null || _checking ? null : _checkPanel,
+          icon: _checking
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.router_outlined),
+          label: Text(
+            _checking
+                ? 'Sprawdzam panel bramy…'
+                : 'Rozpoznaj router (panel WWW bramy)',
+          ),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(56),
+            backgroundColor: cyan,
+            foregroundColor: const Color(0xFF04263B),
+            textStyle: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
         ),
+        if (widget.scanResult == null) ...[
+          const SizedBox(height: 10),
+          const StageNote(
+            'Najpierw uruchom skan w zakładce Urządzenia — opis UPnP bramy '
+            'ze skanu daje najpewniejsze rozpoznanie modelu.',
+          ),
+        ],
+        if (_checked && _panelInfo == null) ...[
+          const SizedBox(height: 10),
+          const StageNote(
+            'Panel WWW bramy nie odpowiedział albo nie podał tytułu. '
+            'Model możesz wybrać ręcznie z bazy poniżej.',
+          ),
+        ],
+        if (spec != null) ...[
+          const SizedBox(height: 16),
+          const Text(
+            'Informacje o sprzęcie',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Column(
+                children: [
+                  DataRow(
+                    label: 'Producent i model',
+                    value: spec.displayName,
+                    source: _manualSpec != null
+                        ? DataSource.manual
+                        : DataSource.detected,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Generacja WiFi',
+                    value: spec.wifiGeneration,
+                    source: DataSource.inferred,
+                    detail: 'specyfikacja producenta z bazy offline',
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Pasma i maksymalne prędkości',
+                    value: spec.bandsAndSpeeds,
+                    source: DataSource.inferred,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Porty LAN/WAN',
+                    value: spec.ports,
+                    source: DataSource.inferred,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'PoE',
+                    value: spec.poe ?? 'brak danych',
+                    source: DataSource.inferred,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Domyślny adres panelu',
+                    value: spec.defaultPanel,
+                    source: DataSource.inferred,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Strona producenta',
+                    value: spec.manufacturerUrl,
+                    source: DataSource.inferred,
+                    detail:
+                        'baza offline aplikacji, dane producentów, '
+                        'stan $hardwareDbDate',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        const Text(
+          'Poprawka ręczna modelu',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Jeśli rozpoznanie jest błędne albo modelu nie ma w bazie, '
+          'wybierz go ręcznie. Wybór zapisuje się na telefonie.',
+          style: TextStyle(color: muted, fontSize: 14),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          onChanged: (value) => setState(() => _manualQuery = value),
+          decoration: InputDecoration(
+            hintText: 'Szukaj modelu, np. Archer, Deco, FRITZ, hAP',
+            prefixIcon: const Icon(Icons.search),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (_manualSpec != null)
+          OutlinedButton.icon(
+            onPressed: () => _chooseManual(null),
+            icon: const Icon(Icons.clear),
+            label: const Text('Usuń ręczny wybór modelu'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+          ),
+        for (final candidate in searchHardware(_manualQuery).take(12))
+          ListTile(
+            dense: true,
+            leading: Icon(
+              _manualSpec?.displayName == candidate.displayName
+                  ? Icons.check_circle
+                  : Icons.router_outlined,
+              color: _manualSpec?.displayName == candidate.displayName
+                  ? green
+                  : muted,
+            ),
+            title: Text(candidate.displayName),
+            subtitle: Text(
+              '${candidate.wifiGeneration} · ${candidate.bandsAndSpeeds}',
+            ),
+            onTap: () => _chooseManual(candidate),
+          ),
       ],
     );
   }

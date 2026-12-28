@@ -27,6 +27,23 @@ import UIKit
         let first = !UserDefaults.standard.bool(forKey: "montersieci.firstRunDone")
         if first { UserDefaults.standard.set(true, forKey: "montersieci.firstRunDone") }
         result(first)
+      case "getString":
+        let args = call.arguments as? [String: Any]
+        let key = args?["key"] as? String
+        result(key.flatMap { UserDefaults.standard.string(forKey: "montersieci." + $0) })
+      case "setString":
+        let args = call.arguments as? [String: Any]
+        if let key = args?["key"] as? String {
+          if let value = args?["value"] as? String {
+            UserDefaults.standard.set(value, forKey: "montersieci." + key)
+          } else {
+            UserDefaults.standard.removeObject(forKey: "montersieci." + key)
+          }
+        }
+        result(nil)
+      case "setMulticastLock":
+        // iOS nie wymaga multicast lock; zgoda na siec lokalna wystarcza.
+        result(nil)
       case "getNetworkInfo":
         self?.collectNetworkInfo(result: result)
       default:

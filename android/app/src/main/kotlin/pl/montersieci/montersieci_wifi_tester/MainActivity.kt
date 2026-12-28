@@ -19,6 +19,7 @@ import kotlin.math.abs
 
 class MainActivity : FlutterActivity() {
     private val executor = Executors.newSingleThreadExecutor()
+    private var multicastLock: WifiManager.MulticastLock? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -30,6 +31,40 @@ class MainActivity : FlutterActivity() {
                         val first = prefs.getBoolean("firstRun", true)
                         if (first) prefs.edit().putBoolean("firstRun", false).apply()
                         result.success(first)
+                    }
+                    "getString" -> {
+                        val key = call.argument<String>("key")
+                        val prefs = getSharedPreferences("montersieci", Context.MODE_PRIVATE)
+                        result.success(key?.let { prefs.getString(it, null) })
+                    }
+                    "setString" -> {
+                        val key = call.argument<String>("key")
+                        val value = call.argument<String>("value")
+                        if (key != null) {
+                            val prefs = getSharedPreferences("montersieci", Context.MODE_PRIVATE)
+                            if (value == null) prefs.edit().remove(key).apply()
+                            else prefs.edit().putString(key, value).apply()
+                        }
+                        result.success(null)
+                    }
+                    "setMulticastLock" -> {
+                        // Bez multicast lock Android filtruje pakiety SSDP/mDNS.
+                        val acquire = call.argument<Boolean>("acquire") == true
+                        try {
+                            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                            if (acquire) {
+                                if (multicastLock == null) {
+                                    multicastLock = wifi.createMulticastLock("montersieci-scan")
+                                    multicastLock?.setReferenceCounted(false)
+                                }
+                                if (multicastLock?.isHeld != true) multicastLock?.acquire()
+                            } else if (multicastLock?.isHeld == true) {
+                                multicastLock?.release()
+                            }
+                        } catch (e: Exception) {
+                            // Brak locka: skan TCP działa dalej.
+                        }
+                        result.success(null)
                     }
                     "getNetworkInfo" -> executor.execute {
                         val info = collectNetworkInfo()

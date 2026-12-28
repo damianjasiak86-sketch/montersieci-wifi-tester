@@ -76,7 +76,7 @@ class CurrentNetwork {
     );
   }
 
-  NetworkScore buildScore() {
+  NetworkScore buildScore({int? devicesScore, String? devicesDetail}) {
     final w = scoreWeights(isIos: isIos);
     final quality = qualityScore(
       pingMs: pingMs,
@@ -171,7 +171,13 @@ class CurrentNetwork {
               'Czy wykryte w sieci urządzenia (kamery, drukarka, rejestrator) '
               'odpowiadają z telefonu montera.',
           weightPercent: w['devices']!,
-          detail: 'Skan urządzeń wejdzie w etapie 2.',
+          score: devicesScore,
+          source: devicesScore == null
+              ? DataSource.noMeasurement
+              : DataSource.detected,
+          detail:
+              devicesDetail ??
+              'Brak skanu urządzeń. Uruchom skan w zakładce Urządzenia.',
         ),
       ],
     );
