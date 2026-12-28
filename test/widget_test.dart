@@ -21,7 +21,7 @@ void main() {
               'ipAddress': '192.168.1.123',
               'prefixLength': 24,
               'gateway': '192.168.1.1',
-              'dnsServers': ['192.168.1.1'],
+              'dnsServers': ['192.168.1.1', '8.8.8.8'],
               'pingMs': 2.0,
               'jitterMs': 1.0,
               'lossPercent': 0.0,
@@ -42,6 +42,8 @@ void main() {
     expect(find.text('Klient-5G'), findsOneWidget);
     expect(find.text('WiFi 6'), findsWidgets);
     expect(find.text('Siła sygnału'), findsOneWidget);
+    expect(find.textContaining('-48'), findsOneWidget);
+    expect(find.text('niedostępna'), findsNothing);
     expect(find.text('brak punktów pomiaru'), findsOneWidget);
     expect(find.text('Pasmo'), findsOneWidget);
     expect(find.text('Kanał'), findsOneWidget);
@@ -53,5 +55,8 @@ void main() {
     );
     expect(find.text('Zobacz poszczególne wyniki oceny'), findsOneWidget);
     expect(find.text('Nowy pomiar'), findsOneWidget);
+    // Adres IP z maską w jednej linii, DNS każdy w osobnej linii.
+    expect(find.text('192.168.1.123/24'), findsOneWidget);
+    expect(find.text('8.8.8.8'), findsOneWidget);
   });
 }

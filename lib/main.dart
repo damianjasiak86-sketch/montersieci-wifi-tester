@@ -88,7 +88,7 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({bool autoRetry = true}) async {
     setState(() => _loading = true);
     final net = await _service.fetch();
     if (!mounted) return;
@@ -96,6 +96,17 @@ class _HomeShellState extends State<HomeShell> {
       _network = net;
       _loading = false;
     });
+    // Android potrafi przy pierwszym odczycie po starcie zwrócić brak RSSI
+    // (wartość wartownicza -127), mimo że telefon jest podłączony do WiFi.
+    // Jeśli widać sieć, a brakuje siły sygnału, ponów odczyt raz po chwili,
+    // zamiast zostawiać „niedostępna” do ręcznego odświeżenia.
+    if (autoRetry &&
+        !Platform.isIOS &&
+        net.rssiDbm == null &&
+        (net.ssid != null || net.frequencyMhz != null)) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (mounted) await _refresh(autoRetry: false);
+    }
   }
 
   @override
@@ -405,6 +416,8 @@ class StartPage extends StatelessWidget {
                       source: net.ipAddress != null
                           ? DataSource.detected
                           : DataSource.noMeasurement,
+                      labelFontSize: 15,
+                      valueFontSize: 16,
                     ),
                     const Divider(height: 1, color: navyBorder),
                     _AddressRow(
@@ -413,16 +426,20 @@ class StartPage extends StatelessWidget {
                       source: net.gateway != null
                           ? DataSource.detected
                           : DataSource.unavailable,
+                      labelFontSize: 15,
+                      valueFontSize: 16,
                     ),
                     const Divider(height: 1, color: navyBorder),
                     _AddressRow(
                       label: 'DNS',
-                      value: net.dnsServers.isEmpty
-                          ? 'nieznany'
-                          : net.dnsServers.join(', '),
+                      values: net.dnsServers.isEmpty
+                          ? const ['nieznany']
+                          : net.dnsServers,
                       source: net.dnsServers.isNotEmpty
                           ? DataSource.detected
                           : DataSource.noMeasurement,
+                      labelFontSize: 15,
+                      valueFontSize: 16,
                     ),
                   ],
                 ),
@@ -733,16 +750,26 @@ class _MetricTile extends StatelessWidget {
 class _AddressRow extends StatelessWidget {
   const _AddressRow({
     required this.label,
-    required this.value,
+    this.value,
+    this.values,
     required this.source,
-  });
+    this.labelFontSize = 16,
+    this.valueFontSize = 18,
+  }) : assert(value != null || values != null);
 
   final String label;
-  final String value;
+
+  /// Pojedyncza wartość albo lista wartości, każda w osobnej linii
+  /// (np. serwery DNS jeden pod drugim).
+  final String? value;
+  final List<String>? values;
   final DataSource source;
+  final double labelFontSize;
+  final double valueFontSize;
 
   @override
   Widget build(BuildContext context) {
+    final lines = values ?? [value!];
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
@@ -751,7 +778,7 @@ class _AddressRow extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(color: muted, fontSize: 16),
+              style: TextStyle(color: muted, fontSize: labelFontSize),
             ),
           ),
           const SizedBox(width: 16),
@@ -759,14 +786,21 @@ class _AddressRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  value,
-                  textAlign: TextAlign.end,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
+                for (final line in lines)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      line,
+                      softWrap: false,
+                      maxLines: 1,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: valueFontSize,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
-                ),
                 sourceChip(source),
               ],
             ),

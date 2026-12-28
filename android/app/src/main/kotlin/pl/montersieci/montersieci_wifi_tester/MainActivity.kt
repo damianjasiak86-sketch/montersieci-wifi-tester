@@ -55,13 +55,44 @@ class MainActivity : FlutterActivity() {
         }
 
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        // Przy pierwszym odczycie po starcie Android (zwłaszcza starszy, np. 8.1)
+        // potrafi zwrócić RSSI = -127 (brak danych), mimo połączenia z WiFi.
+        // Ponów odczyt kilka razy, zanim uznamy siłę sygnału za niedostępną.
         @Suppress("DEPRECATION")
-        val info = wifi.connectionInfo
+        var info = wifi.connectionInfo
+        var attempts = 0
+        while (info != null && info.rssi == -127 && info.networkId != -1 && attempts < 5) {
+            try {
+                Thread.sleep(400)
+            } catch (e: InterruptedException) {
+                break
+            }
+            @Suppress("DEPRECATION")
+            info = wifi.connectionInfo
+            attempts++
+        }
         if (info != null) {
             val ssid = info.ssid?.trim('"')
             if (!ssid.isNullOrEmpty() && ssid != "<unknown ssid>") out["ssid"] = ssid
             if (info.bssid != null && info.bssid != "02:00:00:00:00:00") out["bssid"] = info.bssid
-            if (info.rssi != -127) out["rssiDbm"] = info.rssi
+            if (info.rssi != -127) {
+                out["rssiDbm"] = info.rssi
+            } else {
+                // Zapasowo: siła sygnału bieżącego AP z ostatnich wyników
+                // skanowania (cache systemowy, bez wymuszania nowego skanu).
+                try {
+                    @Suppress("DEPRECATION")
+                    val match = wifi.scanResults?.firstOrNull {
+                        (info.bssid != null && it.BSSID == info.bssid) ||
+                            it.SSID == ssid
+                    }
+                    if (match != null && match.level != -127) {
+                        out["rssiDbm"] = match.level
+                    }
+                } catch (e: SecurityException) {
+                    // Brak zgody na lokalizację: RSSI zostaje niedostępne.
+                }
+            }
             if (info.frequency > 0) out["frequencyMhz"] = info.frequency
             if (info.linkSpeed > 0) out["linkSpeedMbps"] = info.linkSpeed
             if (Build.VERSION.SDK_INT >= 30) {
