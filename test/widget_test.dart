@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:montersieci_wifi_tester/main.dart';
 
@@ -8,25 +9,25 @@ void main() {
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
-      const MethodChannel('pl.montersieci/network'),
-      (call) async {
-        if (call.method == 'consumeFirstRun') return false;
-        return <String, Object?>{
-          'ssid': 'Klient-5G',
-          'rssiDbm': -48,
-          'frequencyMhz': 5220,
-          'wifiStandard': 6,
-          'security': 'WPA3',
-          'ipAddress': '192.168.1.123',
-          'prefixLength': 24,
-          'gateway': '192.168.1.1',
-          'dnsServers': ['192.168.1.1'],
-          'pingMs': 2.0,
-          'jitterMs': 1.0,
-          'lossPercent': 0.0,
-        };
-      },
-    );
+          const MethodChannel('pl.montersieci/network'),
+          (call) async {
+            if (call.method == 'consumeFirstRun') return false;
+            return <String, Object?>{
+              'ssid': 'Klient-5G',
+              'rssiDbm': -48,
+              'frequencyMhz': 5220,
+              'wifiStandard': 6,
+              'security': 'WPA3',
+              'ipAddress': '192.168.1.123',
+              'prefixLength': 24,
+              'gateway': '192.168.1.1',
+              'dnsServers': ['192.168.1.1'],
+              'pingMs': 2.0,
+              'jitterMs': 1.0,
+              'lossPercent': 0.0,
+            };
+          },
+        );
   });
 
   testWidgets('szkielet: nawigacja, SSID i ocena wstepna', (tester) async {
@@ -40,6 +41,17 @@ void main() {
     expect(find.text('SSID sieci:'), findsOneWidget);
     expect(find.text('Klient-5G'), findsOneWidget);
     expect(find.text('WiFi 6'), findsWidgets);
+    expect(find.text('Siła sygnału'), findsOneWidget);
+    expect(find.text('brak punktów pomiaru'), findsOneWidget);
+    expect(find.text('Pasmo'), findsOneWidget);
+    expect(find.text('Kanał'), findsOneWidget);
+    expect(find.text('Ping do bramy'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Zobacz poszczególne wyniki oceny'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Zobacz poszczególne wyniki oceny'), findsOneWidget);
+    expect(find.text('Nowy pomiar'), findsOneWidget);
   });
 }

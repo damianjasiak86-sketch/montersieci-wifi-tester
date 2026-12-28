@@ -277,204 +277,237 @@ class StartPage extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
-        padding: const EdgeInsets.all(14),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Expanded(
+                child: Text(
+                  'SSID sieci:',
+                  style: TextStyle(color: muted, fontSize: 14),
+                ),
+              ),
+              if (loading)
+                const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                IconButton(
+                  tooltip: 'Odczytaj sieć ponownie',
+                  onPressed: onRefresh,
+                  icon: const Icon(Icons.refresh, color: cyan),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
+          ),
+          Text(
+            net?.ssid ?? 'Nie odczytano nazwy sieci',
+            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800),
+          ),
+          if (net?.ssid == null && !loading)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                Platform.isIOS
+                    ? 'iOS pokazuje SSID tylko po zgodzie na lokalizację '
+                          'i z uprawnieniem WiFi Information. Sprawdź też, czy '
+                          'telefon jest podłączony do WiFi klienta.'
+                    : 'Android pokazuje SSID tylko po zgodzie na lokalizację '
+                          'i przy włączonej lokalizacji. Sprawdź też, czy telefon '
+                          'jest podłączony do WiFi klienta.',
+                style: const TextStyle(color: orange, fontSize: 14),
+              ),
+            ),
+          const SizedBox(height: 20),
+          if (net == null)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(20),
+                child: Row(
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        'Odczytuję bieżącą sieć…',
+                        style: TextStyle(fontSize: 17),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else ...[
+            _signalSection(net),
+            const SizedBox(height: 16),
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 1.45,
+              children: [
+                _MetricTile(
+                  label: 'Pasmo',
+                  value: net.band ?? 'niedostępne',
+                  source: net.band != null
+                      ? DataSource.measured
+                      : DataSource.unavailable,
+                ),
+                _MetricTile(
+                  label: 'Kanał',
+                  value: net.channel?.toString() ?? 'niedostępny',
+                  source: net.channel != null
+                      ? DataSource.measured
+                      : DataSource.unavailable,
+                ),
+                _MetricTile(
+                  label: 'Transfer łącza',
+                  value: net.linkSpeedMbps != null
+                      ? '${net.linkSpeedMbps} Mb/s'
+                      : 'nieznany',
+                  source: net.linkSpeedMbps != null
+                      ? DataSource.measured
+                      : DataSource.unavailable,
+                ),
+                _MetricTile(
+                  label: 'Ping do bramy',
+                  value: net.pingMs != null
+                      ? '${net.pingMs!.toStringAsFixed(0)} ms'
+                      : (Platform.isIOS ? 'niedostępny' : 'brak odpowiedzi'),
+                  source: net.pingMs != null
+                      ? DataSource.measured
+                      : (Platform.isIOS
+                            ? DataSource.unavailable
+                            : DataSource.noMeasurement),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                child: Column(
+                  children: [
+                    _AddressRow(
+                      label: 'Adres IP telefonu',
+                      value: net.ipAddress == null
+                          ? 'nieznany'
+                          : '${net.ipAddress}${net.prefixLength != null ? '/${net.prefixLength}' : ''}',
+                      source: net.ipAddress != null
+                          ? DataSource.detected
+                          : DataSource.noMeasurement,
+                    ),
+                    const Divider(height: 1, color: navyBorder),
+                    _AddressRow(
+                      label: 'Brama',
+                      value: net.gateway ?? 'nieznana',
+                      source: net.gateway != null
+                          ? DataSource.detected
+                          : DataSource.unavailable,
+                    ),
+                    const Divider(height: 1, color: navyBorder),
+                    _AddressRow(
+                      label: 'DNS',
+                      value: net.dnsServers.isEmpty
+                          ? 'nieznany'
+                          : net.dnsServers.join(', '),
+                      source: net.dnsServers.isNotEmpty
+                          ? DataSource.detected
+                          : DataSource.noMeasurement,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'DNS innych urządzeń jest wnioskowane z DHCP — telefon '
+                'bezpośrednio ich nie widzi.',
+                style: TextStyle(color: muted, fontSize: 13),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _generationSecuritySection(net),
+            if (net.error != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2A1A08),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: orange),
+                ),
+                child: Text(
+                  net.error!,
+                  style: const TextStyle(color: orange, fontSize: 15),
+                ),
+              ),
+            ],
+          ],
+          const SizedBox(height: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: net == null
+                ? null
+                : () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ScoreDetailPage(score: net.buildScore()),
+                    ),
+                  ),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Ocena wstępna',
-                          style: TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      if (loading)
-                        const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                    ],
-                  ),
-                  const Text(
-                    'Brak pełnego pomiaru: nie ma jeszcze punktów zasięgu, '
-                    'więc aplikacja nie pokazuje gotowej liczby 0-100.',
-                    style: TextStyle(color: muted),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'SSID sieci:',
-                    style: TextStyle(
-                      color: cyan,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  Text(
-                    net?.ssid ?? 'Nie odczytano nazwy sieci',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  if (net?.ssid == null)
-                    Text(
-                      Platform.isIOS
-                          ? 'iOS pokazuje SSID tylko po zgodzie na lokalizację '
-                                'i z uprawnieniem WiFi Information.'
-                          : 'Android pokazuje SSID tylko po zgodzie na lokalizację. '
-                                'Sprawdź, czy telefon jest podłączony do WiFi klienta.',
-                      style: const TextStyle(color: orange, fontSize: 12),
-                    ),
-                  if (net != null) _radioLine(net),
-                  const SizedBox(height: 6),
-                  InkWell(
-                    onTap: net == null
-                        ? null
-                        : () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  ScoreDetailPage(score: net.buildScore()),
-                            ),
-                          ),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Zobacz poszczególne wyniki oceny',
-                              style: TextStyle(
-                                color: cyan,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          Icon(Icons.chevron_right, color: cyan),
-                        ],
+                  Expanded(
+                    child: Text(
+                      'Zobacz poszczególne wyniki oceny',
+                      style: TextStyle(
+                        color: cyan,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                  FilledButton.icon(
-                    onPressed: onNewSurvey,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Nowy pomiar u klienta'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(50),
-                      backgroundColor: const Color(0xFF0891B2),
-                    ),
-                  ),
+                  Icon(Icons.chevron_right, color: cyan),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: net == null
-                  ? const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Text('Odczytuję bieżącą sieć…'),
-                    )
-                  : Column(
-                      children: [
-                        DataRow(
-                          label: 'Generacja WiFi',
-                          value: net.generation ?? 'nieznana',
-                          source: net.generation != null
-                              ? DataSource.measured
-                              : DataSource.unavailable,
-                          detail: Platform.isIOS
-                              ? 'iOS nie udostępnia generacji; dopiszesz ją ręcznie '
-                                    'z tabliczki routera (etap 2).'
-                              : null,
-                        ),
-                        const Divider(height: 1, color: navyBorder),
-                        DataRow(
-                          label: 'Sygnał / pasmo / kanał',
-                          value: _signalValue(net),
-                          source: net.rssiDbm != null
-                              ? DataSource.measured
-                              : DataSource.unavailable,
-                          detail: Platform.isIOS
-                              ? 'iOS nie udostępnia RSSI, pasma ani kanału.'
-                              : null,
-                        ),
-                        const Divider(height: 1, color: navyBorder),
-                        DataRow(
-                          label: 'Adres IP telefonu',
-                          value: net.ipAddress == null
-                              ? 'nieznany'
-                              : '${net.ipAddress}${net.prefixLength != null ? '/${net.prefixLength}' : ''}',
-                          source: net.ipAddress != null
-                              ? DataSource.detected
-                              : DataSource.noMeasurement,
-                        ),
-                        const Divider(height: 1, color: navyBorder),
-                        DataRow(
-                          label: 'Brama',
-                          value: net.gateway ?? 'nieznana',
-                          source: net.gateway != null
-                              ? DataSource.detected
-                              : DataSource.unavailable,
-                          detail: net.pingMs != null
-                              ? 'odpowiada · ping ${net.pingMs!.toStringAsFixed(0)} ms'
-                              : (Platform.isIOS
-                                    ? 'iOS nie udostępnia adresu bramy aplikacji.'
-                                    : 'ping: brak odpowiedzi'),
-                        ),
-                        const Divider(height: 1, color: navyBorder),
-                        DataRow(
-                          label: 'DNS z DHCP',
-                          value: net.dnsServers.isEmpty
-                              ? 'nieznany'
-                              : net.dnsServers.join(', '),
-                          source: net.dnsServers.isNotEmpty
-                              ? DataSource.detected
-                              : DataSource.noMeasurement,
-                          detail:
-                              'DNS innych urządzeń: wnioskowane z DHCP, '
-                              'telefon ich bezpośrednio nie widzi.',
-                        ),
-                        const Divider(height: 1, color: navyBorder),
-                        DataRow(
-                          label: 'Zabezpieczenia',
-                          value: net.security ?? 'nieznane',
-                          source: net.security != null
-                              ? DataSource.detected
-                              : DataSource.unavailable,
-                        ),
-                        if (net.error != null) ...[
-                          const Divider(height: 1, color: navyBorder),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Text(
-                              net.error!,
-                              style: const TextStyle(color: orange),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+          FilledButton(
+            onPressed: onNewSurvey,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(58),
+              backgroundColor: cyan,
+              foregroundColor: const Color(0xFF04263B),
+              textStyle: const TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
             ),
+            child: const Text('Nowy pomiar'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: loading ? null : onRefresh,
             icon: const Icon(Icons.refresh),
             label: const Text('Odczytaj sieć ponownie'),
             style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
+              minimumSize: const Size.fromHeight(52),
+              textStyle: const TextStyle(fontSize: 16),
             ),
           ),
         ],
@@ -482,30 +515,262 @@ class StartPage extends StatelessWidget {
     );
   }
 
-  String _signalValue(CurrentNetwork net) {
-    final parts = <String>[
-      if (net.rssiDbm != null) '${net.rssiDbm} dBm',
-      if (net.band != null) net.band!,
-      if (net.channel != null) 'kanał ${net.channel}',
-      if (net.linkSpeedMbps != null) '${net.linkSpeedMbps} Mb/s',
-    ];
-    return parts.isEmpty ? 'niedostępne' : parts.join(' · ');
+  Widget _signalSection(CurrentNetwork net) {
+    final rssi = net.rssiDbm;
+    final fraction = rssi == null
+        ? 0.0
+        : ((rssi + 90) / 60).clamp(0.0, 1.0).toDouble();
+    final color = rssi == null
+        ? muted
+        : rssi >= -60
+        ? green
+        : rssi >= -75
+        ? const Color(0xFFFACC15)
+        : const Color(0xFFEF4444);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Siła sygnału',
+                    style: TextStyle(color: muted, fontSize: 14),
+                  ),
+                  if (rssi != null)
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '$rssi ',
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 44,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          TextSpan(
+                            text: 'dBm',
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    const Text(
+                      'niedostępna',
+                      style: TextStyle(
+                        color: muted,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  sourceChip(
+                    rssi != null ? DataSource.measured : DataSource.unavailable,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    'Ocena wstępna',
+                    style: TextStyle(color: muted, fontSize: 14),
+                  ),
+                  SizedBox(height: 6),
+                  Text(
+                    'brak punktów pomiaru',
+                    textAlign: TextAlign.end,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: LinearProgressIndicator(
+            value: fraction,
+            minHeight: 11,
+            backgroundColor: const Color(0xFF223A5E),
+            valueColor: AlwaysStoppedAnimation<Color>(color),
+          ),
+        ),
+      ],
+    );
   }
 
-  Widget _radioLine(CurrentNetwork net) {
-    final parts = <String>[
-      if (net.rssiDbm != null) '${net.rssiDbm} dBm',
-      if (net.band != null) net.band!,
-      if (net.channel != null) 'kanał ${net.channel}',
-      if (net.security != null) net.security!,
-    ];
-    if (parts.isEmpty) return const SizedBox.shrink();
+  Widget _generationSecuritySection(CurrentNetwork net) {
+    final generationKnown = net.generation != null;
+    final securityKnown = net.security != null;
+    return Column(
+      children: [
+        if (generationKnown || securityKnown)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Column(
+                children: [
+                  if (generationKnown)
+                    _AddressRow(
+                      label: 'Generacja WiFi',
+                      value: net.generation!,
+                      source: DataSource.measured,
+                    ),
+                  if (generationKnown && securityKnown)
+                    const Divider(height: 1, color: navyBorder),
+                  if (securityKnown)
+                    _AddressRow(
+                      label: 'Zabezpieczenia',
+                      value: net.security!,
+                      source: DataSource.detected,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        if (generationKnown || securityKnown)
+          if (!generationKnown || !securityKnown) const SizedBox(height: 10),
+        if (!generationKnown || !securityKnown)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2A2410),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF8A6D1F)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  !generationKnown && !securityKnown
+                      ? 'Generacja WiFi i zabezpieczenia: nieznane na tym telefonie'
+                      : !generationKnown
+                      ? 'Generacja WiFi: nieznana na tym telefonie'
+                      : 'Zabezpieczenia: nieznane na tym telefonie',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  Platform.isIOS
+                      ? 'iOS nie udostępnia aplikacji tych danych bieżącej sieci. '
+                            'Generację dopiszesz ręcznie z tabliczki routera.'
+                      : 'Starszy Android nie udostępnia aplikacji tych danych. '
+                            'Generacja pokaże się automatycznie na Androidzie 11+, '
+                            'a zabezpieczenia na Androidzie 12+.',
+                  style: const TextStyle(color: muted, fontSize: 14),
+                ),
+                const SizedBox(height: 4),
+                sourceChip(DataSource.unavailable),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _MetricTile extends StatelessWidget {
+  const _MetricTile({
+    required this.label,
+    required this.value,
+    required this.source,
+  });
+
+  final String label;
+  final String value;
+  final DataSource source;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(label, style: const TextStyle(color: muted, fontSize: 13)),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 2),
+            sourceChip(source),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddressRow extends StatelessWidget {
+  const _AddressRow({
+    required this.label,
+    required this.value,
+    required this.source,
+  });
+
+  final String label;
+  final String value;
+  final DataSource source;
+
+  @override
+  Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 2),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: Text(parts.join(' · '))),
-          sourceChip(DataSource.measured),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(color: muted, fontSize: 16),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  value,
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                sourceChip(source),
+              ],
+            ),
+          ),
         ],
       ),
     );
