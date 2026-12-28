@@ -1140,8 +1140,11 @@ class _DevicesPageState extends State<DevicesPage> {
           const SizedBox(height: 4),
           const Text(
             'Urządzenia widoczne z telefonu montera w tej podsieci. '
-            'Uśpione, z firewallem albo w innej podsieci/VLAN mogą się '
-            'nie pokazać — brak na liście nie dowodzi, że ich nie ma.',
+            'Skan sprawdza ping, tabelę ARP, NetBIOS, SSDP/UPnP, mDNS, '
+            'WS-Discovery i porty TCP, więc komputer bez otwartych portów '
+            'też powinien się pokazać jako obecny w sieci. Uśpione albo '
+            'w innej podsieci/VLAN mogą się nie pokazać — brak na liście '
+            'nie dowodzi, że ich nie ma.',
             style: TextStyle(color: muted, fontSize: 14),
           ),
           const SizedBox(height: 14),
@@ -1214,9 +1217,11 @@ class _DevicesPageState extends State<DevicesPage> {
           if (result == null && !_scanning)
             const StageNote(
               'Jeszcze nie skanowano. Podłącz telefon do WiFi klienta '
-              'i dotknij „Skanuj urządzenia”. Skan sprawdza porty TCP, '
-              'usługi SSDP/UPnP i mDNS/Bonjour oraz nazwy z odwrotnego DNS. '
-              'Bez logowania do urządzeń, nic nie wychodzi do chmury.',
+              'i dotknij „Skanuj urządzenia”. Skan sprawdza ping i tabelę '
+              'ARP (obecność w sieci), NetBIOS (nazwy komputerów Windows), '
+              'SSDP/UPnP, mDNS/Bonjour, WS-Discovery (kamery ONVIF), '
+              'porty TCP i nazwy z odwrotnego DNS. Bez logowania do '
+              'urządzeń, nic nie wychodzi do chmury.',
             )
           else if (devices.isEmpty && !_scanning)
             const StageNote(
@@ -1349,6 +1354,11 @@ class _DeviceTile extends StatelessWidget {
                         const SizedBox(width: 8),
                         sourceChip(DataSource.detected),
                       ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      device.detectionLabel,
+                      style: const TextStyle(color: muted, fontSize: 13),
                     ),
                   ],
                 ),
@@ -1517,14 +1527,28 @@ class _DeviceDetailPageState extends State<DeviceDetailPage> {
                   ),
                   const Divider(height: 1, color: navyBorder),
                   DataRow(
+                    label: 'Wykrycie w sieci',
+                    value: device.detectionLabel,
+                    source: DataSource.detected,
+                    detail: device.classification.type == DeviceType.unknown
+                        ? 'obecne w sieci, typ nieznany (brak otwartych usług)'
+                        : null,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
                     label: 'Ping z telefonu',
-                    value: _pingMs == null
+                    value: device.icmpPingMs != null
+                        ? '${device.icmpPingMs!.toStringAsFixed(0)} ms'
+                        : _pingMs == null
                         ? 'brak pomiaru'
                         : '${_pingMs!.toStringAsFixed(0)} ms',
-                    source: _pingMs == null
-                        ? DataSource.noMeasurement
-                        : DataSource.measured,
-                    detail: 'metoda: czas nawiązania połączenia TCP',
+                    source:
+                        device.icmpPingMs != null || _pingMs != null
+                        ? DataSource.measured
+                        : DataSource.noMeasurement,
+                    detail: device.icmpPingMs != null
+                        ? 'metoda: ping ICMP'
+                        : 'metoda: czas nawiązania połączenia TCP',
                   ),
                   const Divider(height: 1, color: navyBorder),
                   DataRow(
@@ -1538,13 +1562,16 @@ class _DeviceDetailPageState extends State<DeviceDetailPage> {
                         'nie widzi DNS innych urządzeń',
                   ),
                   const Divider(height: 1, color: navyBorder),
-                  const DataRow(
+                  DataRow(
                     label: 'Adres MAC',
-                    value: 'ukryty przez system',
-                    source: DataSource.unavailable,
-                    detail:
-                        'Android/iOS zwykle nie udostępniają MAC innych '
-                        'urządzeń aplikacji',
+                    value: device.macAddress ?? 'ukryty przez system',
+                    source: device.macAddress != null
+                        ? DataSource.detected
+                        : DataSource.unavailable,
+                    detail: device.macAddress != null
+                        ? 'z tabeli ARP telefonu po skanie'
+                        : 'Android/iOS zwykle nie udostępniają MAC innych '
+                              'urządzeń aplikacji',
                   ),
                 ],
               ),
@@ -1629,7 +1656,8 @@ class HardwarePage extends StatefulWidget {
 }
 
 class _HardwarePageState extends State<HardwarePage> {
-  PanelInfo? _panelInfo;
+  GatewayInfo? _gatewayInfo;
+  PanelInfo? get _panelInfo => _gatewayInfo?.panel;
   bool _checking = false;
   bool _checked = false;
   HardwareSpec? _manualSpec;
@@ -1647,6 +1675,9 @@ class _HardwarePageState extends State<HardwarePage> {
   void initState() {
     super.initState();
     _loadManual();
+    // Rozpoznanie bramy od razu po wejściu na ekran, bez dodatkowego
+    // dotknięcia: panel WWW (z przekierowaniami) + baner SSH.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkPanel());
   }
 
   Future<void> _loadManual() async {
@@ -1660,10 +1691,10 @@ class _HardwarePageState extends State<HardwarePage> {
     final gateway = widget.network?.gateway;
     if (gateway == null || _checking) return;
     setState(() => _checking = true);
-    final info = await fetchPanelInfo(gateway);
+    final info = await fetchGatewayInfo(gateway);
     if (!mounted) return;
     setState(() {
-      _panelInfo = info;
+      _gatewayInfo = info;
       _checking = false;
       _checked = true;
     });
@@ -1684,7 +1715,8 @@ class _HardwarePageState extends State<HardwarePage> {
       gatewayDevice?.friendlyName,
       gatewayDevice?.hostname,
     ].whereType<String>().join(' ');
-    final panelText = _panelInfo?.allText ?? '';
+    final panelText =
+        '${_gatewayInfo?.allText ?? ''} ${gatewayDevice?.panelServer ?? ''}';
     final detectedSpec = matchHardware(upnpText) ?? matchHardware(panelText);
     final detectedManufacturer =
         gatewayDevice?.manufacturer ??
@@ -1695,7 +1727,7 @@ class _HardwarePageState extends State<HardwarePage> {
         : detectedSpec != null && upnpText.isNotEmpty
         ? 'wysoka: model z opisu UPnP bramy, dopasowany do bazy'
         : detectedSpec != null
-        ? 'średnia: model z tytułu/nagłówków panelu WWW bramy'
+        ? 'średnia: model/system z panelu WWW, certyfikatu albo banera SSH bramy'
         : detectedManufacturer != null
         ? 'niska: znany tylko producent, model niepewny'
         : 'nie rozpoznano';
@@ -1710,8 +1742,8 @@ class _HardwarePageState extends State<HardwarePage> {
         const SizedBox(height: 4),
         const Text(
           'Rozpoznawanie routera/AP bez logowania: opis UPnP/SSDP bramy, '
-          'tytuł i nagłówki panelu WWW oraz nazwa w sieci. '
-          'Specyfikacja z wbudowanej bazy offline.',
+          'panel WWW z przekierowaniami (tytuł, nagłówki, certyfikat), '
+          'baner SSH oraz nazwa w sieci. Specyfikacja z bazy offline.',
           style: TextStyle(color: muted, fontSize: 14),
         ),
         const SizedBox(height: 14),
@@ -1769,11 +1801,20 @@ class _HardwarePageState extends State<HardwarePage> {
                   const Divider(height: 1, color: navyBorder),
                   DataRow(
                     label: 'Panel WWW bramy',
-                    value: _panelInfo!.allText.isEmpty
-                        ? 'brak tytułu/nagłówków'
-                        : _panelInfo!.allText,
+                    value: _panelInfo!.displayText,
                     source: DataSource.detected,
-                    detail: 'odczyt bez logowania (${_panelInfo!.scheme})',
+                    detail:
+                        'odczyt bez logowania (${_panelInfo!.scheme}'
+                        '${_panelInfo!.port != null ? ':${_panelInfo!.port}' : ''})',
+                  ),
+                ],
+                if (_gatewayInfo?.sshBanner != null) ...[
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Baner SSH bramy',
+                    value: _gatewayInfo!.sshBanner!,
+                    source: DataSource.detected,
+                    detail: 'pierwsza linia SSH, bez logowania',
                   ),
                 ],
               ],
@@ -1818,8 +1859,9 @@ class _HardwarePageState extends State<HardwarePage> {
         if (_checked && _panelInfo == null) ...[
           const SizedBox(height: 10),
           const StageNote(
-            'Panel WWW bramy nie odpowiedział albo nie podał tytułu. '
-            'Model możesz wybrać ręcznie z bazy poniżej.',
+            'Panel WWW i SSH bramy nie podały rozpoznawalnych danych. '
+            'Uruchom skan w zakładce Urządzenia (opis UPnP) albo wybierz '
+            'model ręcznie z bazy poniżej.',
           ),
         ],
         if (spec != null) ...[

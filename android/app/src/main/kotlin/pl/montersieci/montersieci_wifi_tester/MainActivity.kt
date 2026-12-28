@@ -14,6 +14,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.io.File
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
@@ -65,6 +67,18 @@ class MainActivity : FlutterActivity() {
                             // Brak locka: skan TCP działa dalej.
                         }
                         result.success(null)
+                    }
+                    "pingSweep" -> {
+                        val hosts = call.argument<List<String>>("hosts") ?: emptyList()
+                        val timeoutMs = call.argument<Int>("timeoutMs") ?: 900
+                        executor.execute {
+                            val results = pingSweep(hosts, timeoutMs)
+                            runOnUiThread { result.success(results) }
+                        }
+                    }
+                    "readArpTable" -> executor.execute {
+                        val entries = readArpTable()
+                        runOnUiThread { result.success(entries) }
                     }
                     "getNetworkInfo" -> executor.execute {
                         val info = collectNetworkInfo()
@@ -205,6 +219,93 @@ class MainActivity : FlutterActivity() {
             out["lossPercent"] = lost * 100.0 / 3.0
         }
         return out
+    }
+
+
+    /**
+     * Ping sweep ICMP bez roota: najpierw /system/bin/ping (toybox),
+     * zapasowo InetAddress.isReachable. Komputer bez otwartych portów
+     * odpowiada na ping albo przynajmniej na ARP wywołany pingiem,
+     * więc po sweepie Dart czyta tabelę ARP.
+     */
+    private fun pingSweep(hosts: List<String>, timeoutMs: Int): List<Map<String, Any?>> {
+        if (hosts.isEmpty()) return emptyList()
+        val pool = Executors.newFixedThreadPool(48)
+        try {
+            val futures = hosts.map { host ->
+                pool.submit(Callable<Map<String, Any?>> {
+                    val ms = pingHost(host, timeoutMs)
+                    mapOf<String, Any?>(
+                        "ip" to host,
+                        "reachable" to (ms != null),
+                        "ms" to ms
+                    )
+                })
+            }
+            return futures.map { it.get() }
+        } catch (e: Exception) {
+            return emptyList()
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun pingHost(host: String, timeoutMs: Int): Double? {
+        // 1) Systemowy ping: niezawodny ICMP echo na Androidzie 8.1 bez roota.
+        try {
+            val seconds = maxOf(1, (timeoutMs + 999) / 1000)
+            val process = ProcessBuilder(
+                "/system/bin/ping", "-c", "1", "-W", seconds.toString(), host
+            ).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().readText()
+            val finished = process.waitFor(
+                (timeoutMs + 1500).toLong(), java.util.concurrent.TimeUnit.MILLISECONDS
+            )
+            if (!finished) {
+                process.destroyForcibly()
+            } else if (process.exitValue() == 0) {
+                val match = Regex("time[=<]([0-9.]+)\\s*ms").find(output)
+                return match?.groupValues?.get(1)?.toDoubleOrNull() ?: 1.0
+            }
+        } catch (e: Exception) {
+            // Brak binarki ping: próbujemy isReachable poniżej.
+        }
+        // 2) Zapasowo isReachable (ICMP, a gdy niedostępny — TCP echo).
+        return try {
+            val start = System.nanoTime()
+            if (InetAddress.getByName(host).isReachable(timeoutMs)) {
+                (System.nanoTime() - start) / 1_000_000.0
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Tabela ARP z /proc/net/arp, jeśli system pozwala ją odczytać.
+     * Wpisy kompletne (flaga ATF_COM 0x2) po ping sweepie pokazują
+     * urządzenia obecne w sieci, także z firewallem blokującym ping/TCP.
+     * Na nowszych Androidach odczyt może być zablokowany — wtedy pusta lista.
+     */
+    private fun readArpTable(): List<Map<String, Any?>> {
+        return try {
+            val lines = File("/proc/net/arp").readLines()
+            lines.drop(1).mapNotNull { line ->
+                val fields = line.trim().split(Regex("\\s+"))
+                if (fields.size < 4) return@mapNotNull null
+                val ip = fields[0]
+                val flags = fields[2].removePrefix("0x").toIntOrNull(16) ?: 0
+                val mac = fields[3].lowercase()
+                if (flags and 0x2 == 0 || mac == "00:00:00:00:00:00") {
+                    return@mapNotNull null
+                }
+                mapOf<String, Any?>("ip" to ip, "mac" to mac, "flags" to flags)
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     private fun intToIp(value: Int): String =

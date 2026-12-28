@@ -11,11 +11,28 @@ void main() {
       expect(subnet.limitedTo24, isFalse);
     });
 
-    test('wieksza siec ograniczona do /24 wokol telefonu', () {
+    test('wieksza siec ograniczona do /22 wokol telefonu', () {
       final subnet = scanSubnetFor('10.0.5.20', 16)!;
-      expect(subnet.limitedTo24, isTrue);
-      expect(subnet.base, '10.0.5');
-      expect(subnet.description, contains('/24'));
+      expect(subnet.limited, isTrue);
+      expect(subnet.prefix, 22);
+      expect(subnet.rangeLabel, '10.0.4.0/22');
+      expect(subnet.hosts.length, 1022);
+      expect(subnet.description, contains('10.0.4.0/22'));
+    });
+
+    test('/24 pokazuje zakres i liczbe adresow', () {
+      final subnet = scanSubnetFor('192.168.52.10', 24)!;
+      expect(subnet.rangeLabel, '192.168.52.0/24');
+      expect(subnet.description, contains('Skanuję 192.168.52.0/24'));
+      expect(subnet.limited, isFalse);
+    });
+
+    test('mniejsza podsieć /25 skanowana dokladnie w zakresie', () {
+      final subnet = scanSubnetFor('192.168.1.200', 25)!;
+      expect(subnet.rangeLabel, '192.168.1.128/25');
+      expect(subnet.hosts.length, 126);
+      expect(subnet.hosts.first, '192.168.1.129');
+      expect(subnet.hosts.last, '192.168.1.254');
     });
 
     test('brak IP telefonu daje null', () {
@@ -68,6 +85,31 @@ void main() {
     test('sam panel WWW to typ niepewny, brak portow to nieznane', () {
       expect(classify(ports: {80}).type, DeviceType.webPanel);
       expect(classify().type, DeviceType.unknown);
+    });
+    test('komputer bez portow: ping/ARP daje obecnosc, typ nieznany', () {
+      final ping = classifyDevice(
+        isGateway: false,
+        openPorts: const {},
+        services: const {},
+        respondsToPing: true,
+      );
+      expect(ping.type, DeviceType.unknown);
+      expect(ping.basis, contains('odpowiada na ping'));
+      final arp = classifyDevice(
+        isGateway: false,
+        openPorts: const {},
+        services: const {},
+        inArpTable: true,
+      );
+      expect(arp.basis, contains('ARP'));
+    });
+    test('nowe porty: RDP/VNC komputer, Chromecast TV, SIP telefon', () {
+      expect(classify(ports: {3389}).type, DeviceType.computer);
+      expect(classify(ports: {5900}).type, DeviceType.computer);
+      expect(classify(ports: {135}).type, DeviceType.computer);
+      expect(classify(ports: {8009}).type, DeviceType.tv);
+      expect(classify(ports: {5060}).type, DeviceType.phone);
+      expect(classify(services: {'_onvif'}).type, DeviceType.camera);
     });
   });
 
@@ -149,6 +191,13 @@ void main() {
       expect(matchManufacturer('RouterOS'), 'MikroTik');
       expect(matchManufacturer('cos innego'), isNull);
     });
+    test('bramy/firewalle w bazie bez zgadywania modelu', () {
+      expect(matchHardware('Sophos Firewall')?.manufacturer, 'Sophos');
+      expect(matchHardware('OPNsense')?.manufacturer, 'OPNsense');
+      expect(matchHardware('pfSense')?.manufacturer, 'Netgate');
+      expect(matchHardware('SSH-2.0-ROSSSH')?.manufacturer, 'MikroTik');
+      expect(matchManufacturer('Archer AX55 login'), 'TP-Link');
+    });
     test('wyszukiwarka modeli', () {
       expect(searchHardware('deco').length, greaterThanOrEqualTo(2));
       expect(searchHardware('').length, hardwareDb.length);
@@ -188,6 +237,69 @@ void main() {
         '192.168.1.10',
         '192.168.1.50',
       ]);
+    });
+  });
+
+  group('ARP NetBIOS WS-Discovery', () {
+    test('parsuje tabele ARP, odrzuca wpisy niekompletne', () {
+      const text =
+          'IP address       HW type     Flags       HW address            Mask     Device\n'
+          '192.168.1.1      0x1         0x2         aa:bb:cc:dd:ee:01     *        wlan0\n'
+          '192.168.1.50     0x1         0x2         aa:bb:cc:dd:ee:32     *        wlan0\n'
+          '192.168.1.99     0x1         0x0         00:00:00:00:00:00     *        wlan0\n';
+      final entries = parseArpTable(text);
+      expect(entries.length, 2);
+      expect(entries.last.ip, '192.168.1.50');
+      expect(entries.last.mac, 'aa:bb:cc:dd:ee:32');
+    });
+
+    test('zapytanie NetBIOS NBSTAT ma typ 0x21', () {
+      final query = buildNetbiosQuery();
+      expect(query.length, 50);
+      expect(query[query.length - 4], 0x00);
+      expect(query[query.length - 3], 0x21);
+    });
+
+    test('parsuje odpowiedz NetBIOS z nazwa komputera', () {
+      // Naglowek + pytanie (34+4) + odpowiedz: wskaznik, typ, klasa,
+      // TTL, rdlength, liczba nazw, nazwy po 18 bajtow.
+      List<int> nameEntry(String name, int type, int flags) {
+        final padded = name.padRight(15).codeUnits;
+        return [...padded, type, (flags >> 8) & 0xff, flags & 0xff];
+      }
+
+      final names = [
+        ...nameEntry('KOMPUTER-DAMIAN', 0x00, 0x0400),
+        ...nameEntry('WORKGROUP', 0x00, 0x8400),
+        ...nameEntry('KOMPUTER-DAMIAN', 0x20, 0x0400),
+      ];
+      final data = <int>[
+        0x4d, 0x53, 0x85, 0x00, 0x00, 0x01, 0x00, 0x01, 0, 0, 0, 0,
+        0x20, ...'CKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'.codeUnits, 0x00,
+        0x00, 0x21, 0x00, 0x01,
+        0xc0, 0x0c, 0x00, 0x21, 0x00, 0x01, 0, 0, 0, 0,
+        0x00, 1 + names.length,
+        3, ...names,
+      ];
+      expect(parseNetbiosResponse(data), 'KOMPUTER-DAMIAN');
+    });
+
+    test('zapytanie LLMNR o nazwe komputera', () {
+      final query = buildLlmnrQuery('KOMPUTER-DAMIAN');
+      expect(query[12], 15);
+      expect(query[query.length - 3], 1); // typ A
+    });
+
+    test('parsuje WS-Discovery kamery ONVIF', () {
+      const xml =
+          '<soap:Envelope><soap:Body><wsd:ProbeMatches><wsd:ProbeMatch>'
+          '<wsd:Types>dn:NetworkVideoTransmitter</wsd:Types>'
+          '<wsd:XAddrs>http://192.168.1.60/onvif/device_service</wsd:XAddrs>'
+          '<wsd:Scopes>onvif://www.onvif.org/name/Kamera</wsd:Scopes>'
+          '</wsd:ProbeMatch></wsd:ProbeMatches></soap:Body></soap:Envelope>';
+      final parsed = parseWsdResponse(xml)!;
+      expect(parsed.isCamera, isTrue);
+      expect(parsed.xaddrs, contains('192.168.1.60'));
     });
   });
 }

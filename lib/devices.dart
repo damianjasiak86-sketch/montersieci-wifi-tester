@@ -48,8 +48,29 @@ class NetworkDevice {
   bool isGateway = false;
   bool isSelf = false;
   double? tcpPingMs;
+
+  /// Ping ICMP z natywnego sweepu (Android), jeśli urządzenie odpowiedziało.
+  double? icmpPingMs;
+
+  /// Adres MAC z tabeli ARP, tylko gdy system go udostępni.
+  String? macAddress;
+
+  /// Nazwa z NetBIOS (Windows/SMB), jeśli odpowiedziała.
+  String? netbiosName;
+
+  /// Podstawy wykrycia obecności, np. „ping ICMP”, „wpis ARP po skanie”,
+  /// „SSDP/UPnP”, „mDNS”, „NetBIOS”, „WS-Discovery”, „porty TCP”.
+  final Set<String> detectionBasis = {};
   String? customName;
   String? note;
+
+  bool get respondsToPing => icmpPingMs != null;
+  bool get inArpTable => detectionBasis.contains('wpis ARP po skanie');
+
+  /// Czytelna podstawa wykrycia do UI.
+  String get detectionLabel => detectionBasis.isEmpty
+      ? 'wykryte w sieci'
+      : 'wykryte: ${detectionBasis.join(' · ')}';
 
   String get displayName {
     if (customName != null && customName!.trim().isNotEmpty) {
@@ -78,6 +99,8 @@ class NetworkDevice {
     upnpDeviceType: upnpDeviceType,
     manufacturer: manufacturer,
     modelName: modelName,
+    respondsToPing: respondsToPing,
+    inArpTable: inArpTable,
   );
 
   List<String> get serviceLabels {
@@ -102,24 +125,35 @@ class DeviceClassification {
 }
 
 String portLabel(int port) => switch (port) {
+  21 => 'FTP',
   22 => 'SSH',
+  23 => 'Telnet',
   53 => 'DNS',
   80 => 'WWW',
+  135 => 'Windows RPC',
   139 => 'NetBIOS/SMB',
   443 => 'WWW (HTTPS)',
   445 => 'SMB',
   554 => 'RTSP',
   631 => 'IPP (druk)',
   1883 => 'MQTT',
+  3389 => 'Pulpit zdalny (RDP)',
   5000 => 'Panel NAS / UPnP',
   5001 => 'Panel NAS (HTTPS)',
+  5060 => 'SIP (telefonia VoIP)',
+  5900 => 'VNC',
   7000 => 'AirPlay',
   8000 => 'Panel / rejestrator',
+  8009 => 'Chromecast',
   8080 => 'WWW (8080)',
   8123 => 'Home Assistant',
+  8443 => 'WWW (HTTPS 8443)',
+  9000 => 'Panel WWW (9000)',
   9100 => 'Druk sieciowy',
+  10000 => 'Panel WWW (10000)',
   32400 => 'Plex',
   37777 => 'Rejestrator (Dahua)',
+  49152 => 'UPnP',
   62078 => 'iPhone/iPad (sync)',
   _ => 'Port $port',
 };
@@ -134,6 +168,8 @@ String serviceLabel(String service) => switch (service) {
   '_rtsp._tcp' => 'RTSP (mDNS)',
   '_ssh._tcp' => 'SSH (mDNS)',
   '_hap._tcp' => 'HomeKit',
+  '_onvif' => 'Kamera ONVIF (WS-Discovery)',
+  '_wsd' => 'WS-Discovery',
   _ => service,
 };
 
@@ -148,6 +184,8 @@ DeviceClassification classifyDevice({
   String? upnpDeviceType,
   String? manufacturer,
   String? modelName,
+  bool respondsToPing = false,
+  bool inArpTable = false,
 }) {
   final name =
       '${hostname ?? ''} ${friendlyName ?? ''} ${manufacturer ?? ''} '
@@ -163,7 +201,7 @@ DeviceClassification classifyDevice({
       'wnioskowane: to brama sieci / UPnP InternetGatewayDevice',
     );
   }
-  if (hasPort(554) || hasService('_rtsp._tcp')) {
+  if (hasPort(554) || hasService('_rtsp._tcp') || hasService('_onvif')) {
     return const DeviceClassification(
       DeviceType.camera,
       'wnioskowane: otwarty port RTSP 554 (strumień wideo)',
@@ -186,7 +224,8 @@ DeviceClassification classifyDevice({
   }
   if (hasService('_googlecast._tcp') ||
       hasService('_airplay._tcp') ||
-      hasPort(7000)) {
+      hasPort(7000) ||
+      hasPort(8009)) {
     return const DeviceClassification(
       DeviceType.tv,
       'wnioskowane: Chromecast/AirPlay',
@@ -262,10 +301,28 @@ DeviceClassification classifyDevice({
       'wnioskowane: nazwa urządzenia wskazuje TV/odtwarzacz',
     );
   }
-  if (hasPort(445) || hasPort(139) || hasPort(22) || hasService('_smb._tcp')) {
+  if (hasPort(5060)) {
+    return const DeviceClassification(
+      DeviceType.phone,
+      'wnioskowane: SIP 5060 (telefon VoIP / bramka telefoniczna)',
+    );
+  }
+  if (hasPort(445) ||
+      hasPort(139) ||
+      hasPort(135) ||
+      hasPort(3389) ||
+      hasPort(5900) ||
+      hasPort(22) ||
+      hasService('_smb._tcp')) {
     return const DeviceClassification(
       DeviceType.computer,
-      'wnioskowane: SMB/SSH (udostępnianie plików lub zdalny dostęp)',
+      'wnioskowane: SMB/SSH/RDP/VNC (komputer, serwer lub zdalny dostęp)',
+    );
+  }
+  if (hasPort(21)) {
+    return const DeviceClassification(
+      DeviceType.computer,
+      'wnioskowane: FTP 21 (serwer plików, NAS albo rejestrator)',
     );
   }
   if (hasPort(53)) {
@@ -277,10 +334,23 @@ DeviceClassification classifyDevice({
   if (hasPort(80) ||
       hasPort(443) ||
       hasPort(8080) ||
+      hasPort(8443) ||
+      hasPort(9000) ||
+      hasPort(10000) ||
       hasService('_http._tcp')) {
     return const DeviceClassification(
       DeviceType.webPanel,
       'wnioskowane: odpowiada panel WWW, typ niepewny',
+    );
+  }
+  if (respondsToPing || inArpTable) {
+    return DeviceClassification(
+      DeviceType.unknown,
+      respondsToPing
+          ? 'odpowiada na ping, obecne w sieci, typ nieznany '
+                '(brak otwartych usług)'
+          : 'obecne w sieci (wpis ARP po skanie), typ nieznany '
+                '(brak otwartych usług)',
     );
   }
   return const DeviceClassification(
@@ -289,22 +359,48 @@ DeviceClassification classifyDevice({
   );
 }
 
-/// Podsieć do skanu: z IP telefonu i prefiksu, ograniczona do /24.
-/// Przy większej sieci skanujemy /24 wokół telefonu.
+/// Podsieć do skanu: z IP telefonu i prefiksu DHCP. Skanujemy całą
+/// podsieć, ale maksymalnie /22 (1022 adresy), żeby czas skanu był
+/// rozsądny. Przy sieci większej niż /22 skanujemy /22 wokół telefonu
+/// i piszemy to wprost w UI. Mniejsze podsieci (np. /25) skanujemy
+/// dokładnie w ich zakresie.
 class ScanSubnet {
   const ScanSubnet({
     required this.base,
     required this.hosts,
     required this.limitedTo24,
     required this.description,
+    required this.networkAddress,
+    required this.prefix,
+    required this.limited,
   });
 
-  /// Trzy pierwsze oktety, np. „192.168.1”.
+  /// Trzy pierwsze oktety adresu sieci, np. „192.168.1” (zgodność wsteczna).
   final String base;
   final List<String> hosts;
+
+  /// Dawna flaga ograniczenia do /24; teraz ograniczenie jest do /22.
   final bool limitedTo24;
   final String description;
+
+  /// Adres sieci skanowanego zakresu, np. „192.168.52.0”.
+  final String networkAddress;
+
+  /// Prefiks skanowanego zakresu, np. 24.
+  final int prefix;
+
+  /// Czy zakres jest mniejszy niż prawdziwa podsieć telefonu.
+  final bool limited;
+
+  String get rangeLabel => '$networkAddress/$prefix';
 }
+
+int _ipToInt(List<int> parts) =>
+    (parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3];
+
+String _intToIp(int value) =>
+    '${(value >> 24) & 0xff}.${(value >> 16) & 0xff}.'
+    '${(value >> 8) & 0xff}.${value & 0xff}';
 
 ScanSubnet? scanSubnetFor(String? ipAddress, int? prefixLength) {
   if (ipAddress == null) return null;
@@ -312,18 +408,32 @@ ScanSubnet? scanSubnetFor(String? ipAddress, int? prefixLength) {
   if (parts.length != 4 || parts.any((p) => p == null || p < 0 || p > 255)) {
     return null;
   }
-  final prefix = prefixLength ?? 24;
-  final base = '${parts[0]}.${parts[1]}.${parts[2]}';
-  final hosts = [for (var i = 1; i <= 254; i++) '$base.$i'];
-  final limited = prefix < 24;
+  final octets = parts.cast<int>();
+  var prefix = prefixLength ?? 24;
+  if (prefix < 0 || prefix > 32) prefix = 24;
+  // Maksymalny zakres skanu to /22; mniejsze podsieci skanujemy w całości.
+  final scanPrefix = prefix < 22 ? 22 : (prefix > 30 ? 30 : prefix);
+  final limited = prefix < 22;
+  final mask = scanPrefix == 0 ? 0 : (0xffffffff << (32 - scanPrefix)) & 0xffffffff;
+  final network = _ipToInt(octets) & mask;
+  final hostCount = (1 << (32 - scanPrefix)) - 2;
+  final hosts = [
+    for (var i = 1; i <= hostCount; i++) _intToIp(network + i),
+  ];
+  final networkAddress = _intToIp(network);
+  final range = '$networkAddress/$scanPrefix';
   return ScanSubnet(
-    base: base,
+    base: networkAddress.split('.').take(3).join('.'),
     hosts: hosts,
     limitedTo24: limited,
     description: limited
-        ? 'Sieć jest większa niż /24 (prefiks /$prefix), więc skanuję '
-              'tylko podsieć $base.0/24 wokół telefonu.'
-        : 'Skanuję podsieć $base.0/24.',
+        ? 'Skanuję $range wokół telefonu (${hosts.length} adresów). '
+              'Prawdziwa sieć jest większa (prefiks /$prefix), więc '
+              'urządzenia poza tym zakresem się nie pokażą.'
+        : 'Skanuję $range (${hosts.length} adresów).',
+    networkAddress: networkAddress,
+    prefix: scanPrefix,
+    limited: limited,
   );
 }
 
@@ -541,11 +651,157 @@ List<MdnsRecord> parseMdnsResponse(List<int> data) {
   }
 }
 
+// ------------------------------------------------- ARP / NetBIOS / WS-Discovery
+
+class ArpEntry {
+  const ArpEntry({required this.ip, this.mac, required this.complete});
+  final String ip;
+  final String? mac;
+
+  /// Flaga ATF_COM (0x2): wpis kompletny, urządzenie odpowiedziało na ARP.
+  final bool complete;
+}
+
+/// Parsowanie /proc/net/arp (Linux/Android). Wpisy niekompletne
+/// (flagi 0, MAC zerowy) odrzucamy — to adresy, które nie odpowiedziały.
+List<ArpEntry> parseArpTable(String text) {
+  final entries = <ArpEntry>[];
+  for (final line in text.split('\n').skip(1)) {
+    final fields = line.trim().split(RegExp(r'\s+'));
+    if (fields.length < 4) continue;
+    final ip = fields[0];
+    if (!RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(ip)) continue;
+    final flags = int.tryParse(fields[2].replaceFirst('0x', ''), radix: 16) ?? 0;
+    final mac = fields[3].toLowerCase();
+    final complete = flags & 0x2 != 0;
+    if (!complete || mac == '00:00:00:00:00:00') continue;
+    entries.add(
+      ArpEntry(ip: ip, mac: mac.length == 17 ? mac : null, complete: true),
+    );
+  }
+  return entries;
+}
+
+/// Zapytanie NetBIOS Name Service NBSTAT (UDP 137) o nazwy urządzenia.
+/// Windows odpowiada nazwą komputera nawet bez otwartych portów TCP.
+List<int> buildNetbiosQuery() {
+  // Nazwa „*” zakodowana w formacie NetBIOS (półbajty + 'A').
+  const encoded = 'CKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  return [
+    0x4d, 0x53, // id transakcji „MS”
+    0x00, 0x00, // flagi: zapytanie
+    0x00, 0x01, // qdcount
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // an/ns/ar
+    0x20, ...ascii.encode(encoded), 0x00,
+    0x00, 0x21, // QTYPE NBSTAT
+    0x00, 0x01, // QCLASS IN
+  ];
+}
+
+/// Parsowanie odpowiedzi NBSTAT: lista nazw (komputer, grupa robocza…).
+/// Zwraca nazwę stacji roboczej (typ 0x00, unikalna), jeśli jest.
+String? parseNetbiosResponse(List<int> data) {
+  try {
+    if (data.length < 12) return null;
+    int u16(int off) => (data[off] << 8) | data[off + 1];
+    if (u16(6) < 1) return null; // brak odpowiedzi
+    var offset = 12;
+    // Pomiń pytania.
+    for (var i = 0; i < u16(4); i++) {
+      while (offset < data.length && data[offset] != 0) {
+        offset += data[offset] + 1;
+      }
+      offset += 1 + 4;
+    }
+    // Rekord odpowiedzi: nazwa (34 bajty z kompresją albo pełna),
+    // typ, klasa, TTL, długość danych.
+    if (offset < data.length && data[offset] & 0xC0 == 0xC0) {
+      offset += 2;
+    } else {
+      while (offset < data.length && data[offset] != 0) {
+        offset += data[offset] + 1;
+      }
+      offset += 1;
+    }
+    if (offset + 10 > data.length) return null;
+    final rdLength = u16(offset + 8);
+    var pos = offset + 10;
+    if (pos + rdLength > data.length || rdLength < 1) return null;
+    final count = data[pos];
+    pos += 1;
+    String? workstation;
+    String? firstUnique;
+    for (var i = 0; i < count && pos + 18 <= data.length; i++) {
+      final rawName = ascii.decode(
+        data.sublist(pos, pos + 15),
+        allowInvalid: true,
+      );
+      final name = rawName.trim();
+      final type = data[pos + 15];
+      final flags = u16(pos + 16);
+      final isGroup = flags & 0x8000 != 0;
+      if (name.isNotEmpty && !name.startsWith('\x01')) {
+        if (type == 0x00 && !isGroup) workstation ??= name;
+        if (!isGroup) firstUnique ??= name;
+      }
+      pos += 18;
+    }
+    return workstation ?? firstUnique;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Zapytanie LLMNR (UDP 5355) o nazwę — Windows odpowiada na zapytanie
+/// o własną nazwę komputera. Używamy go po poznaniu nazwy z NetBIOS/
+/// odwrotnego DNS jako dodatkowego potwierdzenia obecności.
+List<int> buildLlmnrQuery(String name) {
+  final out = <int>[0x4c, 0x4c, 0x00, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0];
+  for (final label in name.split('.')) {
+    if (label.isEmpty) continue;
+    out.add(label.length);
+    out.addAll(ascii.encode(label));
+  }
+  out.add(0);
+  out.addAll([0, 1, 0, 1]); // A / IN
+  return out;
+}
+
+class WsdResponse {
+  const WsdResponse({this.types, this.xaddrs, this.scopes});
+  final String? types;
+  final String? xaddrs;
+  final String? scopes;
+  bool get isCamera =>
+      (types ?? '').contains('NetworkVideoTransmitter') ||
+      (scopes ?? '').toLowerCase().contains('onvif');
+}
+
+/// Parsowanie odpowiedzi WS-Discovery (SOAP ProbeMatches):
+/// kamery ONVIF, drukarki i urządzenia Windows WSD.
+WsdResponse? parseWsdResponse(String xml) {
+  String? tag(String local) {
+    final m = RegExp(
+      '<[^>]*:?$local[^>]*>([^<]+)</[^>]*:?$local>',
+      caseSensitive: false,
+    ).firstMatch(xml);
+    final v = m?.group(1)?.trim();
+    return (v == null || v.isEmpty) ? null : _xmlUnescape(v);
+  }
+
+  final types = tag('Types');
+  final xaddrs = tag('XAddrs');
+  final scopes = tag('Scopes');
+  if (types == null && xaddrs == null && scopes == null) return null;
+  return WsdResponse(types: types, xaddrs: xaddrs, scopes: scopes);
+}
+
 // -------------------------------------------------------------------- skaner
 
 const scanPorts = [
   80, 443, 8080, 554, 8000, 37777, 22, 53, 445, 139, //
-  9100, 631, 62078, 7000, 32400, 5000, 5001, 1883, 8123,
+  9100, 631, 62078, 7000, 32400, 5000, 5001, 1883, 8123, //
+  21, 23, 135, 3389, 5900, 5060, 8009, 8443, 9000, 10000, 49152,
 ];
 
 class ScanProgress {
@@ -601,6 +857,36 @@ class LocalStore {
     } catch (_) {}
   }
 
+  /// Natywny ping sweep ICMP (Android). Zwraca listę map
+  /// {ip, reachable, ms}. Na iOS kanał nie obsługuje metody i zwracamy
+  /// pustą listę — obecność wykrywają wtedy ARP/UDP/TCP z Darta.
+  static Future<List<Map<dynamic, dynamic>>> pingSweep(
+    List<String> hosts,
+  ) async {
+    try {
+      final result = await _channel.invokeListMethod<dynamic>('pingSweep', {
+        'hosts': hosts,
+        'timeoutMs': 900,
+      });
+      if (result == null) return const [];
+      return result.whereType<Map<dynamic, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Tabela ARP systemu (Android, jeśli system pozwala ją odczytać).
+  /// Zwraca listę map {ip, mac, flags}.
+  static Future<List<Map<dynamic, dynamic>>> readArpTable() async {
+    try {
+      final result = await _channel.invokeListMethod<dynamic>('readArpTable');
+      if (result == null) return const [];
+      return result.whereType<Map<dynamic, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   static Future<void> setMulticastLock(bool acquire) async {
     try {
       await _channel.invokeMethod<void>('setMulticastLock', {
@@ -634,36 +920,72 @@ class DeviceScanner {
     final byIp = <String, NetworkDevice>{};
     NetworkDevice deviceFor(String ip) =>
         byIp.putIfAbsent(ip, () => NetworkDevice(ip: ip));
-    if (gatewayIp != null) deviceFor(gatewayIp).isGateway = true;
+    if (gatewayIp != null) {
+      final gw = deviceFor(gatewayIp);
+      gw.isGateway = true;
+      gw.detectionBasis.add('brama z DHCP');
+    }
     if (phoneIp != null) {
       final self = deviceFor(phoneIp);
       self.isSelf = true;
       self.responds = true;
+      self.detectionBasis.add('ten telefon');
     }
+    final hostSet = subnet.hosts.toSet();
+
+    void report(int checked) => onProgress?.call(
+      ScanProgress(
+        checked: checked,
+        total: subnet.hosts.length,
+        found: byIp.values.where(_isFound).length,
+      ),
+    );
 
     await LocalStore.setMulticastLock(true);
     try {
-      // SSDP i mDNS równolegle ze skanem TCP.
+      // 1) Usługi rozgłoszeniowe równolegle: SSDP/UPnP, mDNS, WS-Discovery.
       final ssdpFuture = _ssdpDiscover(deviceFor);
       final mdnsFuture = _mdnsDiscover(deviceFor);
+      final wsdFuture = _wsdDiscover(deviceFor);
 
-      var checked = 0;
-      const batchSize = 16;
-      final hosts = subnet.hosts;
-      for (var start = 0; start < hosts.length; start += batchSize) {
-        if (_cancelled) break;
-        final batch = hosts.skip(start).take(batchSize).toList();
-        await Future.wait([for (final ip in batch) _probeHost(ip, deviceFor)]);
-        checked += batch.length;
-        onProgress?.call(
-          ScanProgress(
-            checked: checked,
-            total: hosts.length,
-            found: byIp.values.where(_isFound).length,
-          ),
-        );
+      // 2) Ping sweep ICMP (natywny na Androidzie). Komputer bez otwartych
+      // portów odpowiada na ping albo przynajmniej na ARP, który ping
+      // wywołuje — dlatego po sweepie czytamy tabelę ARP.
+      report(0);
+      final pingResults = await LocalStore.pingSweep(subnet.hosts);
+      for (final entry in pingResults) {
+        final ip = entry['ip'] as String?;
+        if (ip == null || !hostSet.contains(ip)) continue;
+        if (entry['reachable'] == true) {
+          final d = deviceFor(ip);
+          d.responds = true;
+          d.detectionBasis.add('ping ICMP');
+          final ms = entry['ms'];
+          if (ms is num) d.icmpPingMs = ms.toDouble();
+        }
       }
-      await Future.wait([ssdpFuture, mdnsFuture]);
+      await _mergeArpTable(deviceFor, hostSet);
+      report(subnet.hosts.length ~/ 3);
+
+      // 3) NetBIOS NBSTAT unicast do każdego adresu: nazwa komputera
+      // Windows i potwierdzenie obecności niezależne od portów TCP.
+      await _netbiosDiscover(subnet.hosts, deviceFor);
+      report(subnet.hosts.length ~/ 2);
+
+      // 4) Porty TCP do wszystkich adresów, z pulą równoległych połączeń.
+      var checked = 0;
+      await _probeAllHosts(subnet.hosts, deviceFor, (done) {
+        checked = done;
+        if (done % 16 == 0 || done == subnet.hosts.length) report(done);
+      });
+      report(checked);
+
+      await Future.wait([ssdpFuture, mdnsFuture, wsdFuture]);
+
+      // 5) ARP jeszcze raz po skanie TCP/UDP — wpisy kompletne po próbach
+      // połączeń pokazują urządzenia z firewallem (np. komputer), które
+      // nie odpowiedziały na ping ani nie mają otwartych portów.
+      await _mergeArpTable(deviceFor, hostSet);
     } finally {
       await LocalStore.setMulticastLock(false);
     }
@@ -702,15 +1024,134 @@ class DeviceScanner {
       d.openPorts.isNotEmpty ||
       d.services.isNotEmpty ||
       d.friendlyName != null ||
-      d.hostname != null;
+      d.hostname != null ||
+      d.netbiosName != null ||
+      d.macAddress != null ||
+      d.detectionBasis.isNotEmpty;
 
-  Future<void> _probeHost(
-    String ip,
+  Future<void> _mergeArpTable(
+    NetworkDevice Function(String) deviceFor,
+    Set<String> hostSet,
+  ) async {
+    final entries = await LocalStore.readArpTable();
+    for (final entry in entries) {
+      final ip = entry['ip'] as String?;
+      if (ip == null || !hostSet.contains(ip)) continue;
+      final d = deviceFor(ip);
+      final mac = entry['mac'] as String?;
+      if (mac != null && mac != '00:00:00:00:00:00') d.macAddress ??= mac;
+      // Kompletny wpis ARP po sweepie = urządzenie odpowiedziało na ARP,
+      // czyli jest obecne w sieci, nawet jeśli firewall blokuje ping/TCP.
+      d.responds = true;
+      d.detectionBasis.add('wpis ARP po skanie');
+    }
+  }
+
+  Future<void> _netbiosDiscover(
+    List<String> hosts,
     NetworkDevice Function(String) deviceFor,
   ) async {
-    await Future.wait([
-      for (final port in scanPorts) _probePort(ip, port, deviceFor),
-    ]);
+    RawDatagramSocket? socket;
+    try {
+      socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      final sub = socket.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final datagram = socket!.receive();
+        if (datagram == null) return;
+        final d = deviceFor(datagram.address.address);
+        d.responds = true;
+        d.detectionBasis.add('NetBIOS');
+        final name = parseNetbiosResponse(datagram.data);
+        if (name != null) {
+          d.netbiosName ??= name;
+          d.hostname ??= name;
+        }
+      });
+      final query = buildNetbiosQuery();
+      for (final ip in hosts) {
+        if (_cancelled) break;
+        socket.send(query, InternetAddress(ip), 137);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 2200));
+      await sub.cancel();
+    } catch (_) {
+      // NetBIOS niedostępny: pozostałe metody działają dalej.
+    } finally {
+      socket?.close();
+    }
+  }
+
+  Future<void> _wsdDiscover(NetworkDevice Function(String) deviceFor) async {
+    RawDatagramSocket? socket;
+    try {
+      socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      socket.broadcastEnabled = true;
+      final sub = socket.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final datagram = socket!.receive();
+        if (datagram == null) return;
+        final xml = utf8.decode(datagram.data, allowMalformed: true);
+        final parsed = parseWsdResponse(xml);
+        if (parsed == null) return;
+        final d = deviceFor(datagram.address.address);
+        d.responds = true;
+        d.detectionBasis.add('WS-Discovery');
+        d.services.add(parsed.isCamera ? '_onvif' : '_wsd');
+      });
+      final probe =
+          '<?xml version="1.0" encoding="utf-8"?>'
+          '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
+          'xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing" '
+          'xmlns:wsd="http://schemas.xmlsoap.org/ws/2005/04/discovery">'
+          '<soap:Header>'
+          '<wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</wsa:Action>'
+          '<wsa:MessageID>urn:uuid:montersieci-probe</wsa:MessageID>'
+          '<wsa:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</wsa:To>'
+          '</soap:Header><soap:Body><wsd:Probe/></soap:Body></soap:Envelope>';
+      socket.send(
+        utf8.encode(probe),
+        InternetAddress('239.255.255.250'),
+        3702,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 2800));
+      await sub.cancel();
+    } catch (_) {
+      // WS-Discovery niedostępne: pozostałe metody działają dalej.
+    } finally {
+      socket?.close();
+    }
+  }
+
+  /// Porty TCP dla wszystkich adresów z pulą maks. 96 równoległych prób,
+  /// żeby skan /22 nie zalał telefonu ani routera tysiącami socketów naraz.
+  Future<void> _probeAllHosts(
+    List<String> hosts,
+    NetworkDevice Function(String) deviceFor,
+    void Function(int checkedHosts) onChecked,
+  ) async {
+    final tasks = <(String, int)>[
+      for (final ip in hosts)
+        for (final port in scanPorts) (ip, port),
+    ];
+    final remainingPerHost = <String, int>{
+      for (final ip in hosts) ip: scanPorts.length,
+    };
+    var checkedHosts = 0;
+    var index = 0;
+    Future<void> worker() async {
+      while (index < tasks.length && !_cancelled) {
+        final (ip, port) = tasks[index++];
+        await _probePort(ip, port, deviceFor);
+        final left = (remainingPerHost[ip] ?? 1) - 1;
+        remainingPerHost[ip] = left;
+        if (left == 0) {
+          checkedHosts++;
+          onChecked(checkedHosts);
+        }
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 96; i++) worker()]);
   }
 
   Future<void> _probePort(
@@ -723,12 +1164,13 @@ class DeviceScanner {
       final socket = await Socket.connect(
         ip,
         port,
-        timeout: const Duration(milliseconds: 350),
+        timeout: const Duration(milliseconds: 320),
       );
       watch.stop();
       final d = deviceFor(ip);
       d.openPorts.add(port);
       d.responds = true;
+      d.detectionBasis.add('porty TCP');
       final ms = watch.elapsedMicroseconds / 1000.0;
       if (d.tcpPingMs == null || ms < d.tcpPingMs!) d.tcpPingMs = ms;
       socket.destroy();
@@ -736,7 +1178,9 @@ class DeviceScanner {
       // Odmowa połączenia (RST) też dowodzi, że urządzenie odpowiada.
       final code = e.osError?.errorCode;
       if (code == 111 || code == 61 || code == 10061) {
-        deviceFor(ip).responds = true;
+        final d = deviceFor(ip);
+        d.responds = true;
+        d.detectionBasis.add('porty TCP');
       }
     } catch (_) {}
   }
@@ -773,8 +1217,11 @@ class DeviceScanner {
       });
       for (final target in [
         'ssdp:all',
+        'upnp:rootdevice',
         'urn:schemas-upnp-org:device:InternetGatewayDevice:1',
         'urn:schemas-upnp-org:device:InternetGatewayDevice:2',
+        'urn:schemas-upnp-org:service:WANIPConnection:1',
+        'urn:schemas-upnp-org:service:WANPPPConnection:1',
       ]) {
         final message =
             'M-SEARCH * HTTP/1.1\r\n'
@@ -789,7 +1236,7 @@ class DeviceScanner {
           1900,
         );
       }
-      await Future<void>.delayed(const Duration(milliseconds: 2800));
+      await Future<void>.delayed(const Duration(milliseconds: 3000));
       await sub.cancel();
 
       // Opisy UPnP XML dla unikalnych lokalizacji (bez logowania).
@@ -797,9 +1244,12 @@ class DeviceScanner {
       for (final r in responses.values) {
         final d = deviceFor(r.fromIp);
         d.responds = true;
+        d.detectionBasis.add('SSDP/UPnP');
         if (r.st != null && r.st!.contains('InternetGatewayDevice')) {
           d.upnpDeviceType = r.st;
         }
+        // Nagłówek SERVER bywa jedyną wskazówką producenta routera.
+        if (r.server != null) d.panelServer ??= r.server;
         if (r.location != null) locations[r.location!] = r.fromIp;
       }
       await Future.wait([
@@ -807,7 +1257,7 @@ class DeviceScanner {
           _fetchUpnpDescription(entry.key, deviceFor(entry.value)),
       ]);
     } catch (_) {
-      // SSDP niedostępne (np. brak zgody na sieć lokalną): skan TCP działa dalej.
+      // SSDP niedostępne (np. brak zgody na sieć lokalną): skan działa dalej.
     } finally {
       socket?.close();
     }
@@ -840,6 +1290,7 @@ class DeviceScanner {
           : (desc.modelName ?? desc.modelNumber);
       if (desc.deviceType != null) device.upnpDeviceType ??= desc.deviceType;
       device.responds = true;
+      device.detectionBasis.add('SSDP/UPnP');
     } catch (_) {
     } finally {
       client.close(force: true);
@@ -859,6 +1310,7 @@ class DeviceScanner {
         if (records.isEmpty) return;
         final d = deviceFor(datagram.address.address);
         d.responds = true;
+        d.detectionBasis.add('mDNS');
         for (final record in records) {
           final name = record.name.toLowerCase();
           for (final service in mdnsServiceTypes) {
@@ -888,15 +1340,16 @@ class DeviceScanner {
           5353,
         );
       }
-      await Future<void>.delayed(const Duration(milliseconds: 2800));
+      await Future<void>.delayed(const Duration(milliseconds: 3000));
       await sub.cancel();
     } catch (_) {
-      // mDNS niedostępne: skan TCP/SSDP działa dalej.
+      // mDNS niedostępne: pozostałe metody działają dalej.
     } finally {
       socket?.close();
     }
   }
 }
+
 
 /// Pomiar „ping” do urządzenia czasem nawiązania połączenia TCP
 /// na pierwszy otwarty port. Oznaczany metodą w UI.
@@ -923,63 +1376,236 @@ Future<double?> tcpPing(NetworkDevice device) async {
 // ------------------------------------------------------- rozpoznawanie routera
 
 class PanelInfo {
-  const PanelInfo({this.title, this.server, this.realm, this.scheme});
+  const PanelInfo({
+    this.title,
+    this.server,
+    this.realm,
+    this.scheme,
+    this.port,
+    this.certSubject,
+    this.certIssuer,
+    this.cookieNames,
+    this.redirectLocation,
+  });
   final String? title;
   final String? server;
   final String? realm;
   final String? scheme;
+  final int? port;
+  final String? certSubject;
+  final String? certIssuer;
+  final String? cookieNames;
+  final String? redirectLocation;
 
-  String get allText => '${title ?? ''} ${server ?? ''} ${realm ?? ''}'.trim();
+  String get allText => [
+    title,
+    server,
+    realm,
+    certSubject,
+    certIssuer,
+    cookieNames,
+    redirectLocation,
+  ].whereType<String>().join(' ').trim();
+
+  /// Czytelny opis do UI.
+  String get displayText {
+    final parts = <String>[
+      ?title,
+      if (server != null) 'serwer: $server',
+      if (realm != null) 'realm: $realm',
+      if (certSubject != null) 'certyfikat: $certSubject',
+    ];
+    return parts.isEmpty ? 'brak tytułu/nagłówków' : parts.join(' · ');
+  }
 }
 
 /// Odczyt nagłówków i tytułu panelu WWW bramy, bez logowania.
-/// Certyfikat self-signed panelu lokalnego akceptujemy tylko do odczytu
-/// tytułu/nagłówków; nic nie wysyłamy.
+/// Zwykłe routery konsumenckie często przekierowują HTTP -> HTTPS,
+/// mają certyfikat self-signed, panel na 8080/8443/4444 albo stronę
+/// logowania bez <title>, ale z nagłówkiem Server / WWW-Authenticate.
+/// Obsługujemy to wszystko; certyfikat akceptujemy tylko do odczytu
+/// tytułu/nagłówków panelu lokalnego, nic nie wysyłamy.
 Future<PanelInfo?> fetchPanelInfo(String gatewayIp) async {
-  for (final scheme in ['http', 'https']) {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 2)
-      ..badCertificateCallback = (cert, host, port) => true;
-    try {
-      final request = await client
-          .getUrl(Uri.parse('$scheme://$gatewayIp/'))
-          .timeout(const Duration(seconds: 2));
-      request.followRedirects = false;
-      final response = await request.close().timeout(
-        const Duration(seconds: 2),
-      );
-      final server = response.headers.value('server');
-      final auth = response.headers.value('www-authenticate');
-      String? realm;
-      if (auth != null) {
-        realm = RegExp(r'realm="([^"]+)"').firstMatch(auth)?.group(1);
-      }
-      String? title;
-      final body = await response
-          .transform(utf8.decoder)
-          .take(4)
-          .join()
-          .timeout(const Duration(seconds: 2));
-      title = RegExp(
-        r'<title[^>]*>([^<]+)</title>',
-        caseSensitive: false,
-      ).firstMatch(body)?.group(1)?.trim();
-      if (title != null) title = _xmlUnescape(title);
-      if (title != null || server != null || realm != null) {
-        return PanelInfo(
-          title: title,
-          server: server,
-          realm: realm,
-          scheme: scheme,
-        );
-      }
-    } catch (_) {
-    } finally {
-      client.close(force: true);
-    }
+  const attempts = <(String, int)>[
+    ('http', 80),
+    ('https', 443),
+    ('http', 8080),
+    ('https', 8443),
+    ('https', 4444),
+    ('http', 8000),
+  ];
+  PanelInfo? best;
+  for (final (scheme, port) in attempts) {
+    final info = await _fetchPanelOnce(gatewayIp, scheme, port, '/');
+    if (info == null) continue;
+    // Tytuł strony to najsilniejsza wskazówka — zwracamy od razu.
+    if (info.title != null && info.title!.trim().isNotEmpty) return info;
+    best ??= info;
+    if (info.allText.isNotEmpty) best = info;
   }
-  return null;
+  return best;
 }
+
+Future<PanelInfo?> _fetchPanelOnce(
+  String gatewayIp,
+  String scheme,
+  int port,
+  String path, {
+  int redirectsLeft = 3,
+}) async {
+  String? certSubject;
+  String? certIssuer;
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 2)
+    ..badCertificateCallback = (cert, host, p) {
+      certSubject = cert.subject;
+      certIssuer = cert.issuer;
+      return true;
+    };
+  try {
+    final uri = Uri(scheme: scheme, host: gatewayIp, port: port, path: path);
+    final request = await client.getUrl(uri).timeout(
+      const Duration(seconds: 2),
+    );
+    request.followRedirects = false;
+    request.headers.set('User-Agent', 'MonterSieci-WiFi-Tester');
+    final response = await request.close().timeout(
+      const Duration(seconds: 2),
+    );
+    final server = response.headers.value('server');
+    final auth = response.headers.value('www-authenticate');
+    String? realm;
+    if (auth != null) {
+      realm =
+          RegExp(r'realm="?([^",]+)"?').firstMatch(auth)?.group(1)?.trim() ??
+          auth;
+    }
+    final cookies = response.headers['set-cookie'];
+    final cookieNames = cookies
+        ?.map((c) => c.split('=').first.trim())
+        .where((c) => c.isNotEmpty)
+        .join(', ');
+    final location = response.headers.value('location');
+    final body = await response
+        .transform(utf8.decoder)
+        .take(8)
+        .join()
+        .timeout(const Duration(seconds: 2));
+    var title = RegExp(
+      r'<title[^>]*>([^<]+)</title>',
+      caseSensitive: false,
+    ).firstMatch(body)?.group(1)?.trim();
+    // Meta refresh / przekierowanie w treści strony logowania.
+    final metaRefresh = RegExp(
+      r'url=([^"\x27 >]+)',
+      caseSensitive: false,
+    ).firstMatch(body)?.group(1);
+    if (title != null) title = _xmlUnescape(title);
+
+    final info = PanelInfo(
+      title: (title == null || title.isEmpty) ? null : title,
+      server: server,
+      realm: realm,
+      scheme: scheme,
+      port: port,
+      certSubject: certSubject,
+      certIssuer: certIssuer,
+      cookieNames: (cookieNames == null || cookieNames.isEmpty)
+          ? null
+          : cookieNames,
+      redirectLocation: location ?? metaRefresh,
+    );
+
+    // Przekierowanie (typowe HTTP -> HTTPS na routerze): idź za nim
+    // w obrębie tego samego adresu bramy, bez logowania.
+    final target = location ?? metaRefresh;
+    if (redirectsLeft > 0 &&
+        target != null &&
+        (response.statusCode >= 300 && response.statusCode < 400 ||
+            metaRefresh != null)) {
+      final resolved = uri.resolve(target);
+      if (resolved.host == gatewayIp) {
+        final followed = await _fetchPanelOnce(
+          gatewayIp,
+          resolved.scheme,
+          resolved.hasPort
+              ? resolved.port
+              : (resolved.scheme == 'https' ? 443 : 80),
+          resolved.path.isEmpty ? '/' : resolved.path,
+          redirectsLeft: redirectsLeft - 1,
+        );
+        if (followed != null && followed.allText.isNotEmpty) {
+          return PanelInfo(
+            title: followed.title ?? info.title,
+            server: followed.server ?? info.server,
+            realm: followed.realm ?? info.realm,
+            scheme: followed.scheme,
+            port: followed.port,
+            certSubject: followed.certSubject ?? info.certSubject,
+            certIssuer: followed.certIssuer ?? info.certIssuer,
+            cookieNames: followed.cookieNames ?? info.cookieNames,
+            redirectLocation: info.redirectLocation,
+          );
+        }
+      }
+    }
+    return info.allText.isEmpty ? null : info;
+  } catch (_) {
+    // Port zamknięty / brak panelu na tym porcie: próbujemy następny.
+    if (certSubject != null || certIssuer != null) {
+      return PanelInfo(
+        scheme: scheme,
+        port: port,
+        certSubject: certSubject,
+        certIssuer: certIssuer,
+      );
+    }
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// Baner SSH bramy (pierwsza linia po połączeniu, bez logowania).
+/// Np. MikroTik: „SSH-2.0-ROSSSH”, część routerów podaje model/system.
+Future<String?> fetchSshBanner(String gatewayIp) async {
+  Socket? socket;
+  try {
+    socket = await Socket.connect(
+      gatewayIp,
+      22,
+      timeout: const Duration(seconds: 2),
+    );
+    final data = await socket.first.timeout(const Duration(seconds: 2));
+    final line = utf8.decode(data, allowMalformed: true).split('\n').first.trim();
+    return line.isEmpty ? null : line;
+  } catch (_) {
+    return null;
+  } finally {
+    socket?.destroy();
+  }
+}
+
+class GatewayInfo {
+  const GatewayInfo({this.panel, this.sshBanner});
+  final PanelInfo? panel;
+  final String? sshBanner;
+  String get allText =>
+      '${panel?.allText ?? ''} ${sshBanner ?? ''}'.trim();
+}
+
+/// Pełne rozpoznanie bramy bez logowania: panel WWW + baner SSH.
+Future<GatewayInfo> fetchGatewayInfo(String gatewayIp) async {
+  final results = await Future.wait([
+    fetchPanelInfo(gatewayIp),
+    fetchSshBanner(gatewayIp),
+  ]);
+  return GatewayInfo(
+    panel: results[0] as PanelInfo?,
+    sshBanner: results[1] as String?,
+  );
+}
+
 
 /// Źródło danej o sprzęcie w UI.
 DataSource hardwareSource({required bool manual, required bool detected}) =>
