@@ -365,4 +365,36 @@ void main() {
       expect(id.model, isNull);
     });
   });
+
+  group('logowanie do routera: parsowanie ubus i LuCI', () {
+    test('ubus system board: model, producent, firmware, kernel', () {
+      final r = parseUbusBoard(
+        '{"jsonrpc":"2.0","id":2,"result":[0,{'
+        '"kernel":"5.15.150","hostname":"OpenWrt",'
+        '"model":"TP-Link Archer C7 v5",'
+        '"board_name":"tplink,archer-c7-v5",'
+        '"release":{"distribution":"OpenWrt","version":"23.05.5"}}]}',
+      );
+      expect(r, isNotNull);
+      expect(r!.manufacturer, 'TP-Link');
+      expect(r.model, 'TP-Link Archer C7 v5');
+      expect(r.firmware, 'OpenWrt 23.05.5');
+      expect(r.kernel, '5.15.150');
+      expect(r.ok, isTrue);
+    });
+
+    test('ubus blad logowania nie daje modelu', () {
+      expect(parseUbusBoard('{"result":[6]}'), isNull);
+    });
+
+    test('LuCI status: model i firmware z tabeli', () {
+      final r = parseLuciStatus(
+        '<table><tr><td>Model</td><td>Xiaomi Mi Router 4A Gigabit</td></tr>'
+        '<tr><td>Firmware Version</td><td>OpenWrt 23.05.5</td></tr></table>',
+      );
+      expect(r?.model, 'Xiaomi Mi Router 4A Gigabit');
+      expect(r?.manufacturer, 'Xiaomi');
+      expect(r?.firmware, 'OpenWrt 23.05.5');
+    });
+  });
 }

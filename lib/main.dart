@@ -1903,6 +1903,8 @@ class _HardwarePageState extends State<HardwarePage> {
   final _manualModelCtrl = TextEditingController();
   String _manualManufacturer = '';
   String _manualModelText = '';
+  RouterLoginResult? _loginResult;
+  bool _loggingIn = false;
 
   NetworkDevice? get _gatewayDevice {
     final devices = widget.scanResult?.devices ?? const <NetworkDevice>[];
@@ -1970,6 +1972,109 @@ class _HardwarePageState extends State<HardwarePage> {
     });
   }
 
+  Future<void> _loginDialog() async {
+    final gatewayCtrl = TextEditingController(
+      text: widget.network?.gateway ?? '',
+    );
+    final userCtrl = TextEditingController(text: 'root');
+    final passCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Zaloguj się do routera'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Tylko odczyt informacji o sprzęcie. Nic nie zmieniamy '
+                'w konfiguracji routera. Hasło nie jest zapisywane, nie '
+                'trafia do raportu ani chmury, a sesja jest zamykana '
+                'po odczycie.',
+                style: TextStyle(color: muted, fontSize: 13, height: 1.35),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: gatewayCtrl,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Adres bramy',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: userCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Login',
+                  helperText: 'OpenWrt: zwykle root',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: passCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Hasło do routera',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Anuluj'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Zaloguj i odczytaj sprzęt'),
+          ),
+        ],
+      ),
+    );
+    final gateway = gatewayCtrl.text.trim();
+    final username = userCtrl.text.trim();
+    final password = passCtrl.text;
+    passCtrl.clear();
+    if (confirmed != true || !mounted) return;
+    setState(() => _loggingIn = true);
+    final result = await loginToRouter(
+      gateway: gateway,
+      username: username,
+      password: password,
+    );
+    if (!mounted) return;
+    setState(() {
+      _loggingIn = false;
+      if (result.ok) _loginResult = result;
+    });
+    if (result.ok) {
+      // Wynik rozpoznania bez hasła zostaje lokalnie jak ręczna poprawka.
+      if (result.manufacturer != null) {
+        await LocalStore.set('hardware:manualManufacturer', result.manufacturer!);
+      }
+      if (result.model != null) {
+        await LocalStore.set('hardware:manualModelText', result.model!);
+      }
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.ok
+              ? 'Odczytano sprzęt: '
+                    '${result.manufacturer ?? ''} ${result.model ?? ''}'.trim()
+              : result.error ?? 'Nie udało się odczytać sprzętu.',
+        ),
+        duration: const Duration(seconds: 6),
+      ),
+    );
+  }
+
   Future<void> _chooseManual(HardwareSpec? spec) async {
     setState(() => _manualSpec = spec);
     await LocalStore.set('hardware:manualModel', spec?.displayName ?? '');
@@ -1996,14 +2101,22 @@ class _HardwarePageState extends State<HardwarePage> {
       macAddress: gatewayDevice?.macAddress,
       bssid: net?.bssid,
     );
-    final spec = _manualSpec ?? ident.spec;
+    final spec = _manualSpec ??
+        (_loginResult?.model == null
+            ? ident.spec
+            : matchHardware(
+                    '${_loginResult!.manufacturer ?? ''} ${_loginResult!.model}',
+                  ) ??
+                  ident.spec);
     final hasManualText =
         _manualManufacturer.isNotEmpty || _manualModelText.isNotEmpty;
-    final manufacturer = _manualSpec?.manufacturer ??
+    final manufacturer = _loginResult?.manufacturer ??
+        _manualSpec?.manufacturer ??
         (_manualManufacturer.isNotEmpty
             ? _manualManufacturer
             : ident.manufacturer);
-    final model = _manualSpec?.model ??
+    final model = _loginResult?.model ??
+        _manualSpec?.model ??
         (_manualModelText.isNotEmpty ? _manualModelText : ident.model);
     final firmware = ident.firmware;
     final headline = spec?.displayName ??
@@ -2062,8 +2175,10 @@ class _HardwarePageState extends State<HardwarePage> {
                       : manufacturer != null
                       ? DataSource.detected
                       : DataSource.noMeasurement,
-                  detail: _manualSpec != null ||
-                          _manualManufacturer.isNotEmpty
+                  detail: _loginResult?.manufacturer != null
+                      ? 'pewność wysoka: ${_loginResult!.basis}'
+                      : _manualSpec != null ||
+                              _manualManufacturer.isNotEmpty
                       ? 'wpisane ręcznie przez montera'
                       : ident.manufacturerBasis == null
                       ? null
@@ -2079,7 +2194,10 @@ class _HardwarePageState extends State<HardwarePage> {
                       : model != null
                       ? DataSource.detected
                       : DataSource.noMeasurement,
-                  detail: _manualSpec != null || _manualModelText.isNotEmpty
+                  detail: _loginResult?.model != null
+                      ? 'pewność wysoka: ${_loginResult!.basis}'
+                          '${_loginResult!.boardName == null ? '' : ' · płyta: ${_loginResult!.boardName}'}'
+                      : _manualSpec != null || _manualModelText.isNotEmpty
                       ? 'wpisane ręcznie przez montera (z tabliczki)'
                       : ident.modelBasis == null
                       ? (ident.isOpenWrt
@@ -2094,11 +2212,16 @@ class _HardwarePageState extends State<HardwarePage> {
                 const Divider(height: 1, color: navyBorder),
                 HardwareRow(
                   label: 'Oprogramowanie',
-                  value: firmware?.displayName ?? 'nie wykryto',
-                  source: firmware != null
+                  value: _loginResult?.firmware ??
+                      firmware?.displayName ??
+                      'nie wykryto',
+                  source: _loginResult?.firmware != null || firmware != null
                       ? DataSource.detected
                       : DataSource.noMeasurement,
-                  detail: firmware == null
+                  detail: _loginResult?.firmware != null
+                      ? 'pewność wysoka: ${_loginResult!.basis}'
+                          '${_loginResult!.kernel == null ? '' : ' · kernel ${_loginResult!.kernel}'}'
+                      : firmware == null
                       ? null
                       : 'pewność ${firmware.confidence}: ${firmware.basis}',
                 ),
@@ -2177,6 +2300,37 @@ class _HardwarePageState extends State<HardwarePage> {
               borderRadius: BorderRadius.circular(14),
             ),
           ),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: _loggingIn ? null : _loginDialog,
+          icon: _loggingIn
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.lock_open_outlined),
+          label: Text(
+            _loggingIn
+                ? 'Loguję do routera…'
+                : 'Zaloguj się do routera, aby poznać sprzęt',
+          ),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(56),
+            textStyle: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Opcjonalne. Tylko odczyt sprzętu, hasło nie jest zapisywane.',
+          style: TextStyle(color: muted, fontSize: 13),
         ),
         if (widget.scanResult == null) ...[
           const SizedBox(height: 10),

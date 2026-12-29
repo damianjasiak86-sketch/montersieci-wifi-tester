@@ -1875,3 +1875,342 @@ DataSource hardwareSource({required bool manual, required bool detected}) =>
     : detected
     ? DataSource.detected
     : DataSource.noMeasurement;
+
+// ---------------- opcjonalne logowanie do routera (tylko odczyt sprzętu)
+
+/// Wynik odczytu sprzętu po zalogowaniu do routera. Bez hasła.
+class RouterLoginResult {
+  const RouterLoginResult({
+    this.manufacturer,
+    this.model,
+    this.boardName,
+    this.firmware,
+    this.kernel,
+    required this.basis,
+    this.error,
+  });
+  final String? manufacturer;
+  final String? model;
+  final String? boardName;
+  final String? firmware;
+  final String? kernel;
+  final String basis;
+  final String? error;
+  bool get ok => error == null && (model != null || manufacturer != null);
+}
+
+const _boardManufacturers = <String, String>{
+  'tplink': 'TP-Link',
+  'tp-link': 'TP-Link',
+  'xiaomi': 'Xiaomi',
+  'redmi': 'Xiaomi',
+  'asus': 'ASUS',
+  'netgear': 'Netgear',
+  'linksys': 'Linksys',
+  'glinet': 'GL.iNet',
+  'gl.inet': 'GL.iNet',
+  'ubiquiti': 'Ubiquiti',
+  'mikrotik': 'MikroTik',
+  'dlink': 'D-Link',
+  'd-link': 'D-Link',
+  'huawei': 'Huawei',
+  'mercusys': 'Mercusys',
+  'tenda': 'Tenda',
+  'avm': 'FRITZ!Box',
+  'fritzbox': 'FRITZ!Box',
+};
+
+String? manufacturerFromBoard(String? boardName, String? model) {
+  if (boardName != null && boardName.contains(',')) {
+    final prefix = boardName.split(',').first.trim().toLowerCase();
+    final mapped = _boardManufacturers[prefix];
+    if (mapped != null) return mapped;
+  }
+  if (model != null && model.trim().isNotEmpty) {
+    return matchManufacturer(model) ?? model.trim().split(' ').first;
+  }
+  return null;
+}
+
+/// Parsuje odpowiedź ubus `system board` (JSON-RPC).
+RouterLoginResult? parseUbusBoard(Object? decoded) {
+  try {
+    final map = decoded is String ? jsonDecode(decoded) : decoded;
+    if (map is! Map) return null;
+    final result = map['result'];
+    if (result is! List || result.length < 2 || result[0] != 0) return null;
+    final board = result[1];
+    if (board is! Map) return null;
+    final model = (board['model'] as String?)?.trim();
+    final boardName = (board['board_name'] as String?)?.trim();
+    final release = board['release'];
+    String? firmware;
+    if (release is Map) {
+      final dist = release['distribution'] as String?;
+      final version = release['version'] as String?;
+      if (dist != null) {
+        firmware = version == null ? dist : '$dist $version';
+      }
+    }
+    if (model == null && boardName == null) return null;
+    return RouterLoginResult(
+      manufacturer: manufacturerFromBoard(boardName, model),
+      model: model,
+      boardName: boardName,
+      firmware: firmware,
+      kernel: (board['kernel'] as String?)?.trim(),
+      basis: 'odczytane po zalogowaniu do routera (ubus system board), '
+          'tylko odczyt',
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Parsuje stronę statusu LuCI po zalogowaniu (tabela Model/Firmware).
+RouterLoginResult? parseLuciStatus(String html) {
+  String? cell(String label) {
+    final m = RegExp(
+      '$label</td>\\s*<td[^>]*>([^<]+)</td>',
+      caseSensitive: false,
+    ).firstMatch(html);
+    return m?.group(1)?.trim();
+  }
+
+  final model = cell('Model') ?? cell('Hostname');
+  final firmware = cell('Firmware Version') ?? cell('Wersja oprogramowania');
+  if (model == null && firmware == null) return null;
+  return RouterLoginResult(
+    manufacturer: manufacturerFromBoard(null, model),
+    model: model,
+    firmware: firmware,
+    basis: 'odczytane po zalogowaniu do routera (LuCI), tylko odczyt',
+  );
+}
+
+HttpClient _localClient() => HttpClient()
+  ..connectionTimeout = const Duration(seconds: 4)
+  // Certyfikat self-signed routera w sieci lokalnej: akceptujemy tylko
+  // do tego odczytu sprzętu, połączenie idzie wyłącznie do bramy.
+  ..badCertificateCallback = (cert, host, port) => true;
+
+Future<String?> _postJson(
+  String scheme,
+  String gateway,
+  String path,
+  Object payload,
+) async {
+  final client = _localClient();
+  try {
+    final req = await client
+        .postUrl(Uri(scheme: scheme, host: gateway, path: path))
+        .timeout(const Duration(seconds: 4));
+    req.headers.contentType = ContentType.json;
+    req.write(jsonEncode(payload));
+    final resp = await req.close().timeout(const Duration(seconds: 4));
+    return await resp.transform(utf8.decoder).join().timeout(
+      const Duration(seconds: 4),
+    );
+  } catch (_) {
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<RouterLoginResult?> _loginUbus(
+  String scheme,
+  String gateway,
+  String username,
+  String password,
+) async {
+  final loginBody = await _postJson(scheme, gateway, '/ubus', {
+    'jsonrpc': '2.0',
+    'id': 1,
+    'method': 'call',
+    'params': [
+      '00000000000000000000000000000000',
+      'session',
+      'login',
+      {'username': username, 'password': password},
+    ],
+  });
+  if (loginBody == null) return null;
+  String? session;
+  try {
+    final decoded = jsonDecode(loginBody);
+    final result = (decoded as Map)['result'];
+    if (result is List && result.length > 1 && result[1] is Map) {
+      session = (result[1] as Map)['ubus_rpc_session'] as String?;
+    }
+  } catch (_) {}
+  if (session == null) {
+    return const RouterLoginResult(
+      basis: 'logowanie ubus',
+      error: 'Logowanie odrzucone. Sprawdź login i hasło do routera.',
+    );
+  }
+  try {
+    final boardBody = await _postJson(scheme, gateway, '/ubus', {
+      'jsonrpc': '2.0',
+      'id': 2,
+      'method': 'call',
+      'params': [session, 'system', 'board', <String, Object?>{}],
+    });
+    return parseUbusBoard(boardBody);
+  } finally {
+    // Zamknij sesję od razu po odczycie.
+    await _postJson(scheme, gateway, '/ubus', {
+      'jsonrpc': '2.0',
+      'id': 3,
+      'method': 'call',
+      'params': [session, 'session', 'destroy', <String, Object?>{}],
+    });
+  }
+}
+
+Future<RouterLoginResult?> _loginLuci(
+  String scheme,
+  String gateway,
+  String username,
+  String password,
+) async {
+  final client = _localClient();
+  try {
+    final req = await client
+        .postUrl(
+          Uri(scheme: scheme, host: gateway, path: '/cgi-bin/luci'),
+        )
+        .timeout(const Duration(seconds: 4));
+    req.followRedirects = false;
+    req.headers.contentType = ContentType(
+      'application',
+      'x-www-form-urlencoded',
+    );
+    req.write(
+      'luci_username=${Uri.encodeQueryComponent(username)}'
+      '&luci_password=${Uri.encodeQueryComponent(password)}',
+    );
+    final resp = await req.close().timeout(const Duration(seconds: 4));
+    await resp.drain<void>();
+    final cookies = resp.headers['set-cookie'] ?? const <String>[];
+    final sysauth = cookies
+        .where((c) => c.startsWith('sysauth'))
+        .map((c) => c.split(';').first)
+        .firstOrNull;
+    if (sysauth == null) {
+      return const RouterLoginResult(
+        basis: 'logowanie LuCI',
+        error: 'Logowanie odrzucone. Sprawdź login i hasło do routera.',
+      );
+    }
+    final statusReq = await client
+        .getUrl(
+          Uri(
+            scheme: scheme,
+            host: gateway,
+            path: '/cgi-bin/luci/admin/status/overview',
+          ),
+        )
+        .timeout(const Duration(seconds: 4));
+    statusReq.headers.set('cookie', sysauth);
+    final statusResp = await statusReq.close().timeout(
+      const Duration(seconds: 4),
+    );
+    final html = await statusResp.transform(utf8.decoder).join().timeout(
+      const Duration(seconds: 4),
+    );
+    // Wyloguj sesję LuCI.
+    try {
+      final out = await client
+          .getUrl(
+            Uri(
+              scheme: scheme,
+              host: gateway,
+              path: '/cgi-bin/luci/admin/logout',
+            ),
+          )
+          .timeout(const Duration(seconds: 3));
+      out.headers.set('cookie', sysauth);
+      await (await out.close()).drain<void>();
+    } catch (_) {}
+    return parseLuciStatus(html);
+  } catch (_) {
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<RouterLoginResult?> _loginBasicAuth(
+  String gateway,
+  String username,
+  String password,
+) async {
+  final client = _localClient();
+  try {
+    final req = await client
+        .getUrl(Uri(scheme: 'http', host: gateway, path: '/'))
+        .timeout(const Duration(seconds: 4));
+    req.headers.set(
+      'authorization',
+      'Basic ${base64Encode(utf8.encode('$username:$password'))}',
+    );
+    final resp = await req.close().timeout(const Duration(seconds: 4));
+    final body = await resp.transform(utf8.decoder).join().timeout(
+      const Duration(seconds: 4),
+    );
+    if (resp.statusCode == 401) {
+      return const RouterLoginResult(
+        basis: 'logowanie Basic Auth',
+        error: 'Logowanie odrzucone. Sprawdź login i hasło do routera.',
+      );
+    }
+    final title = RegExp(
+      r'<title[^>]*>([^<]+)</title>',
+      caseSensitive: false,
+    ).firstMatch(body)?.group(1)?.trim();
+    final ident = identifyRouter(
+      panel: PanelInfo(title: title, bodyText: body, path: '/'),
+    );
+    if (ident.model == null && ident.manufacturer == null) return null;
+    return RouterLoginResult(
+      manufacturer: ident.manufacturer,
+      model: ident.model,
+      firmware: ident.firmware?.displayName,
+      basis: 'odczytane po zalogowaniu do routera (panel WWW), tylko odczyt',
+    );
+  } catch (_) {
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// Opcjonalne logowanie do bramy wyłącznie po to, żeby poznać sprzęt.
+/// Hasło żyje tylko w pamięci na czas wywołania: nie jest zapisywane,
+/// logowane ani wysyłane nigdzie poza adres bramy w sieci lokalnej.
+Future<RouterLoginResult> loginToRouter({
+  required String gateway,
+  required String username,
+  required String password,
+}) async {
+  for (final scheme in const ['http', 'https']) {
+    final ubus = await _loginUbus(scheme, gateway, username, password);
+    if (ubus != null && ubus.ok) return ubus;
+    if (ubus?.error != null) return ubus!;
+  }
+  for (final scheme in const ['http', 'https']) {
+    final luci = await _loginLuci(scheme, gateway, username, password);
+    if (luci != null && luci.ok) return luci;
+    if (luci?.error != null) return luci!;
+  }
+  final basic = await _loginBasicAuth(gateway, username, password);
+  if (basic != null) return basic;
+  return const RouterLoginResult(
+    basis: 'logowanie do routera',
+    error: 'Nie udało się odczytać sprzętu po zalogowaniu. Logowanie do '
+        'tego modelu może nie być jeszcze obsługiwane; zostaje wybór '
+        'ręczny modelu z bazy albo wpis z tabliczki.',
+  );
+}
