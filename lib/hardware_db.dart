@@ -431,11 +431,46 @@ const List<HardwareSpec> hardwareDb = [
 String _normalize(String s) =>
     s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
+/// Składanie znaków mylonych przez OCR: O→0, I/l→1, S→5, Z→2, B→8.
+/// Stosowane po obu stronach porównania (tekst i nazwa modelu), więc
+/// „Archer AX55” odczytane jako „Archer AXSS” nadal się dopasuje,
+/// a zwykłe nazwy bez tych znaków nie zmieniają znaczenia.
+String _foldOcr(String normalized) => normalized
+    .replaceAll('o', '0')
+    .replaceAll('i', '1')
+    .replaceAll('l', '1')
+    .replaceAll('s', '5')
+    .replaceAll('z', '2')
+    .replaceAll('b', '8');
+
+String _normalizeOcr(String s) => _foldOcr(_normalize(s));
+
+/// Warianty nazwy modelu do dopasowania: bez nawiasów, bez prefiksu
+/// producenta i bez sufiksu wersji sprzętowej (v2, Ver. 5, rev B).
+List<String> _modelVariants(HardwareSpec spec) {
+  final bareModel = spec.model.replaceAll(RegExp(r'\([^)]*\)'), '').trim();
+  final noVersion = bareModel
+      .replaceAll(
+        RegExp(r'\b(v|ver\.?|rev\.?|version)\s*[0-9a-z]+$', caseSensitive: false),
+        '',
+      )
+      .trim();
+  return {
+    spec.model,
+    bareModel,
+    noVersion,
+    spec.displayName,
+    '${spec.manufacturer} $bareModel',
+    '${spec.manufacturer} $noVersion',
+    ...spec.aliases,
+  }.where((v) => v.trim().isNotEmpty).toList();
+}
+
 /// Dopasowanie modelu z tekstu (UPnP, tytuł panelu, hostname) do bazy.
 /// Zwraca wpis tylko przy wyraźnym dopasowaniu nazwy modelu/aliasu.
 HardwareSpec? matchHardware(String? text) {
   if (text == null || text.trim().isEmpty) return null;
-  final haystack = _normalize(text);
+  final haystack = _normalizeOcr(text);
   HardwareSpec? best;
   var bestLength = 0;
   for (final spec in hardwareDb) {
@@ -443,16 +478,9 @@ HardwareSpec? matchHardware(String? text) {
     // Warianty zapisu z OpenWrt board_name/modelu: bez nawiasów
     // (np. „GL-AR750S (Slate)” -> „gl-ar750s”), z przecinkami/podkreśleniami
     // producenta (np. „tplink,archer-c7-v5”) i sufiksami wersji sprzętowej.
-    final bareModel = spec.model.replaceAll(RegExp(r'\([^)]*\)'), '').trim();
-    final candidates = [
-      spec.model,
-      bareModel,
-      spec.displayName,
-      '${spec.manufacturer} $bareModel',
-      ...spec.aliases,
-    ];
-    for (final candidate in candidates) {
-      final needle = _normalize(candidate);
+    // Porównanie po złożeniu znaków mylonych przez OCR (0/O, 1/I/l, 5/S).
+    for (final candidate in _modelVariants(spec)) {
+      final needle = _normalizeOcr(candidate);
       if (needle.length >= 4 &&
           haystack.contains(needle) &&
           needle.length > bestLength) {
@@ -559,20 +587,21 @@ int _levenshtein(String a, String b) {
 /// tokeny modelu podobne do słów z tabliczki (błędy OCR, np. 0/O, 1/I).
 /// Bez dopasowania zwraca pustą listę; modelu nie zgadujemy.
 List<OcrCandidate> ocrCandidates(String text) {
-  final haystack = _normalize(text);
+  final haystack = _normalizeOcr(text);
   if (haystack.isEmpty) return const [];
   final words = text
       .toLowerCase()
       .split(RegExp(r'[^a-z0-9]+'))
-      .where((w) => w.length >= 3)
+      .where((w) => w.length >= 2)
+      .map(_foldOcr)
       .toList();
   final scored = <(int, OcrCandidate)>[];
   for (final spec in hardwareDb) {
     if (spec.isFirmware) continue;
     var best = 0;
     var basis = '';
-    for (final candidate in [spec.displayName, spec.model, ...spec.aliases]) {
-      final needle = _normalize(candidate);
+    for (final candidate in _modelVariants(spec)) {
+      final needle = _normalizeOcr(candidate);
       if (needle.length >= 4 && haystack.contains(needle)) {
         final score = 100 + needle.length;
         if (score > best) {
@@ -582,18 +611,31 @@ List<OcrCandidate> ocrCandidates(String text) {
       }
     }
     if (best == 0) {
-      // Fuzzy: wszystkie znaczące tokeny modelu muszą mieć bliskie słowo.
+      // Fuzzy: znaczące tokeny modelu (po złożeniu 0/O, 1/I/l, 5/S)
+      // muszą mieć bliskie słowo w tekście tabliczki. Token z cyfrą
+      // (np. ax55, c7) jest rozstrzygający; same słowa typu „archer”
+      // bez tokenu z cyfrą nie wystarczą, żeby nie zgadywać modelu.
       final tokens = spec.model
           .toLowerCase()
+          .replaceAll(RegExp(r'\([^)]*\)'), '')
           .split(RegExp(r'[^a-z0-9]+'))
-          .where((t) => t.length >= 3)
+          .where((t) => t.length >= 2)
+          .map(_foldOcr)
           .toList();
+      bool tokenMatches(String t) => words.any(
+        (w) =>
+            w == t ||
+            (t.length >= 3 && _levenshtein(w, t) <= 1) ||
+            (t.length >= 5 && _levenshtein(w, t) <= 2),
+      );
+      final digitTokens = tokens
+          .where((t) => RegExp(r'[0-9]').hasMatch(t))
+          .toList();
+      final matched = tokens.where(tokenMatches).length;
       if (tokens.isNotEmpty &&
-          tokens.every(
-            (t) => words.any(
-              (w) => w == t || (t.length >= 4 && _levenshtein(w, t) <= 1),
-            ),
-          )) {
+          digitTokens.isNotEmpty &&
+          digitTokens.every(tokenMatches) &&
+          matched >= (tokens.length / 2).ceil()) {
         best = 50 + tokens.join().length;
         basis = 'model podobny do tekstu z tabliczki (możliwe błędy OCR)';
       }
@@ -607,4 +649,204 @@ List<OcrCandidate> ocrCandidates(String text) {
   }
   scored.sort((a, b) => b.$1.compareTo(a.$1));
   return scored.take(5).map((e) => e.$2).toList();
+}
+
+/// Model wyciągnięty z tekstu tabliczki/panelu, także spoza bazy offline.
+/// Monter zatwierdza go jednym dotknięciem; dopiero wtedy zapisujemy.
+class ExtractedModel {
+  const ExtractedModel({this.manufacturer, required this.model, required this.basis});
+  final String? manufacturer;
+  final String model;
+  final String basis;
+  String get displayName =>
+      manufacturer == null ? model : '$manufacturer $model';
+}
+
+const _brandNames = <String, String>{
+  'tp-link': 'TP-Link',
+  'tplink': 'TP-Link',
+  'asus': 'ASUS',
+  'netgear': 'Netgear',
+  'xiaomi': 'Xiaomi',
+  'redmi': 'Xiaomi',
+  'huawei': 'Huawei',
+  'mercusys': 'Mercusys',
+  'tenda': 'Tenda',
+  'd-link': 'D-Link',
+  'dlink': 'D-Link',
+  'linksys': 'Linksys',
+  'mikrotik': 'MikroTik',
+  'ubiquiti': 'Ubiquiti',
+  'unifi': 'Ubiquiti UniFi',
+  'avm': 'FRITZ! (AVM)',
+  'fritz!box': 'FRITZ! (AVM)',
+  'fritzbox': 'FRITZ! (AVM)',
+  'gl.inet': 'GL.iNet',
+  'gl-inet': 'GL.iNet',
+  'zyxel': 'Zyxel',
+  'cudy': 'Cudy',
+  'keenetic': 'Keenetic',
+  'synology': 'Synology',
+  'orange': 'Orange',
+  'zte': 'ZTE',
+  'nokia': 'Nokia',
+  'technicolor': 'Technicolor',
+  'sagemcom': 'Sagemcom',
+  'sercomm': 'Sercomm',
+  'arcadyan': 'Arcadyan',
+  'compal': 'Compal',
+  'arris': 'Arris',
+  'cisco': 'Cisco',
+  'edimax': 'Edimax',
+  'totolink': 'TOTOLINK',
+  'netis': 'Netis',
+  'alfa': 'Alfa Network',
+};
+
+String? _brandIn(String text) {
+  final t = text.toLowerCase();
+  for (final entry in _brandNames.entries) {
+    if (t.contains(entry.key)) return entry.value;
+  }
+  return matchManufacturer(text);
+}
+
+bool _looksLikeModelToken(String token) {
+  final t = token.trim();
+  if (t.length < 3 || t.length > 24) return false;
+  if (!RegExp(r'[0-9]').hasMatch(t)) return false;
+  if (!RegExp(r'[A-Za-z]').hasMatch(t)) return false;
+  // Odrzuć MAC, IP, daty, napięcia i numery seryjne (długie ciągi cyfr).
+  if (RegExp(r'^([0-9a-f]{2}[:-]){2,}').hasMatch(t.toLowerCase())) {
+    return false;
+  }
+  if (RegExp(r'^\d+\.\d+').hasMatch(t)) return false;
+  if (RegExp(r'\d{7,}').hasMatch(t)) return false;
+  const reject = {
+    '80211', '8023', 'ipv4', 'ipv6', 'wpa2', 'wpa3', '2.4ghz', '5ghz',
+  };
+  return !reject.contains(t.toLowerCase());
+}
+
+/// Wyciąga nazwę modelu z dłuższego tekstu (tabliczka OCR, tytuł panelu,
+/// strona statusu), także gdy modelu nie ma w bazie offline. Kolejność:
+/// etykieta „Model: …”, potem marka + token z cyfrą, potem sam token
+/// wyglądający jak model przy etykiecie routera. Bez pewnej wskazówki
+/// zwraca null — modelu nie zgadujemy.
+ExtractedModel? extractModelFromText(String? text) {
+  if (text == null || text.trim().isEmpty) return null;
+  final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  // 1) Etykieta modelu: „Model: Archer AX55”, „Model No. RT-AX58U”,
+  //    „Nazwa modelu: …”, „Product Name: …”, „Typ: …”.
+  final label = RegExp(
+    r'(?:model(?:\s*(?:no\.?|number|name|urządzenia))?|nazwa modelu|'
+    r'product(?:\s*name)?|device model|typ urządzenia|typ)\s*[:\-]?\s+'
+    r'([A-Za-z0-9][A-Za-z0-9 .\-/]{2,40})',
+    caseSensitive: false,
+  ).firstMatch(clean);
+  if (label != null) {
+    var value = label.group(1)!.trim();
+    // Utnij na kolejnej etykiecie tabliczki.
+    value = value
+        .split(
+          RegExp(
+            r'\b(?:s/n|serial|mac|imei|fcc|input|output|power|zasilanie|'
+            r'hardware|firmware|version|wersja|ver\.|rev\.|pin|ssid|'
+            r'password|hasło|default|made in)\b',
+            caseSensitive: false,
+          ),
+        )
+        .first
+        .trim()
+        .replaceAll(RegExp(r'[\s\-/]+$'), '');
+    final tokens = value.split(RegExp(r'\s+'));
+    // Zostaw sensowny początek: marka/słowa + token z cyfrą (+ wersja).
+    final kept = <String>[];
+    for (final token in tokens) {
+      kept.add(token);
+      if (_looksLikeModelToken(token)) {
+        // Doklej wersję sprzętową, jeśli następuje (v5, Ver 2.0).
+        final idx = tokens.indexOf(token);
+        if (idx + 1 < tokens.length &&
+            RegExp(
+              r'^(v|ver\.?|rev\.?)\s*[0-9a-z.]*$',
+              caseSensitive: false,
+            ).hasMatch(tokens[idx + 1])) {
+          kept.add(tokens[idx + 1]);
+        }
+        break;
+      }
+      if (kept.length >= 4) break;
+    }
+    final modelText = kept.join(' ').trim();
+    if (modelText.isNotEmpty && kept.any(_looksLikeModelToken)) {
+      final brand = _brandIn(clean) ?? _brandIn(modelText);
+      // Usuń markę z początku modelu, gdy znamy producenta osobno.
+      var model = modelText;
+      if (brand != null) {
+        for (final key in _brandNames.keys) {
+          if (model.toLowerCase().startsWith(key)) {
+            model = model.substring(key.length).trim();
+            break;
+          }
+        }
+      }
+      if (model.isNotEmpty) {
+        return ExtractedModel(
+          manufacturer: brand,
+          model: model,
+          basis: 'model odczytany z etykiety „Model” w tekście',
+        );
+      }
+    }
+  }
+
+  // 2) Marka + token modelu, np. „TP-Link Archer AX55”, „ASUS RT-AX58U”,
+  //    „Huawei AX3”, „FRITZ!Box 7590 AX”.
+  final brandPattern = RegExp(
+    r'(tp-link|tplink|asus|netgear|xiaomi|redmi|huawei|mercusys|tenda|'
+    r'd-link|dlink|linksys|mikrotik|ubiquiti|unifi|avm|fritz!?box|'
+    r'gl[.\-]inet|zyxel|cudy|keenetic|synology|zte|nokia|technicolor|'
+    r'sagemcom|sercomm|arcadyan|compal|arris|cisco|edimax|totolink|netis)'
+    r'[\s\-]*([A-Za-z][A-Za-z0-9\-]{1,20}(?:\s+[A-Za-z0-9][A-Za-z0-9\-]{1,16}){0,2})',
+    caseSensitive: false,
+  );
+  for (final m in brandPattern.allMatches(clean)) {
+    final brand = _brandNames[m.group(1)!.toLowerCase()];
+    final rest = m.group(2)!.trim();
+    final tokens = rest.split(RegExp(r'\s+'));
+    final kept = <String>[];
+    for (final token in tokens) {
+      if (!_looksLikeModelToken(token) &&
+          !RegExp(r'^[A-Za-z]{2,}$').hasMatch(token)) {
+        break;
+      }
+      kept.add(token);
+      if (_looksLikeModelToken(token)) break;
+    }
+    if (kept.any(_looksLikeModelToken)) {
+      return ExtractedModel(
+        manufacturer: brand,
+        model: kept.join(' '),
+        basis: 'marka i model odczytane z tekstu',
+      );
+    }
+  }
+
+  // 3) Znane serie bez marki w tekście: Archer/Deco/Orbi/Nighthawk/hAP…
+  final series = RegExp(
+    r'\b(Archer|Deco|Orbi|Nighthawk|ZenWiFi|hAP|FRITZ!Box|FunBox|'
+    r'Speedport|Livebox)\s+([A-Za-z0-9][A-Za-z0-9\-]{1,16}'
+    r'(?:\s+(?:Pro|Plus|Gigabit))?)',
+    caseSensitive: false,
+  ).firstMatch(clean);
+  if (series != null && _looksLikeModelToken(series.group(2)!)) {
+    return ExtractedModel(
+      manufacturer: _brandIn(clean),
+      model: '${series.group(1)} ${series.group(2)}'.trim(),
+      basis: 'seria i model odczytane z tekstu',
+    );
+  }
+  return null;
 }

@@ -1826,6 +1826,20 @@ RouterIdentification identifyRouter({
     modelBasis = 'model z opisu UPnP bramy (spoza bazy offline)';
     modelConfidence = 'wysoka';
   }
+  // Model spoza bazy offline z tytułu panelu/hostname: pokazujemy go
+  // jako model (z przyciskiem specyfikacji online), nie „nie wykryto”.
+  ExtractedModel? extracted;
+  if (model == null) {
+    extracted = extractModelFromText(
+      '${panel?.title ?? ''} ${hostname ?? ''} ${friendlyName ?? ''}',
+    );
+    if (extracted != null && detectFirmware(extracted.model) == null) {
+      model = extracted.model;
+      modelBasis =
+          'model z tytułu panelu WWW / nazwy w sieci (spoza bazy offline)';
+      modelConfidence = 'średnia';
+    }
+  }
 
   String? manufacturer = spec?.manufacturer;
   String? manufacturerBasis = spec == null
@@ -1839,6 +1853,11 @@ RouterIdentification identifyRouter({
     manufacturer = upnpManufacturer.trim();
     manufacturerBasis = 'producent z opisu UPnP bramy';
     manufacturerConfidence = 'wysoka';
+  }
+  if (manufacturer == null && extracted?.manufacturer != null) {
+    manufacturer = extracted!.manufacturer;
+    manufacturerBasis = 'producent z tytułu panelu WWW / nazwy w sieci';
+    manufacturerConfidence = 'średnia';
   }
   if (manufacturer == null) {
     manufacturer = matchManufacturer(allText);
@@ -1894,6 +1913,7 @@ class RouterLoginResult {
     this.kernel,
     required this.basis,
     this.error,
+    this.diagnostic,
   });
   final String? manufacturer;
   final String? model;
@@ -1902,6 +1922,11 @@ class RouterLoginResult {
   final String? kernel;
   final String basis;
   final String? error;
+
+  /// Surowy, oczyszczony odczyt z prób logowania (statusy, tytuły,
+  /// wyciągnięte pola, początek treści panelu) do sekcji diagnostycznej.
+  /// Nigdy nie zawiera hasła ani ciasteczek sesji.
+  final String? diagnostic;
   bool get ok => error == null && (model != null || manufacturer != null);
 }
 
@@ -1995,11 +2020,188 @@ RouterLoginResult? parseLuciStatus(String html) {
   );
 }
 
+/// Czyści tekst diagnostyczny: usuwa znaczniki, hasła i długie tokeny,
+/// przycina do czytelnego fragmentu dla montera.
+String sanitizeDiagnostic(String? text, {int maxLength = 900}) {
+  if (text == null) return '';
+  var t = text
+      .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'<style[\s\S]*?</style>', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'<[^>]+>'), ' ')
+      .replaceAll(
+        RegExp(
+          r'(password|passwd|hasło|sysauth|session|token|stok)\s*[:=]\s*\S+',
+          caseSensitive: false,
+        ),
+        r'$1: [ukryte]',
+      )
+      .replaceAll(RegExp(r'[A-Za-z0-9+/=_-]{40,}'), '[długi token ukryty]')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (t.length > maxLength) t = '${t.substring(0, maxLength)}…';
+  return t;
+}
+
+String? _htmlTitle(String body) {
+  final title = RegExp(
+    r'<title[^>]*>([^<]+)</title>',
+    caseSensitive: false,
+  ).firstMatch(body)?.group(1)?.trim();
+  return title == null || title.isEmpty ? null : _xmlUnescape(title);
+}
+
+/// Wyciąga producenta/model/firmware z treści panelu producenta:
+/// tytuł, pola JSON/JS (model, productName, deviceModel…), wiersze
+/// tabel „Model: …”, meta tagi. Model spoza bazy też jest zwracany.
+RouterLoginResult? parsePanelPage(String body, {required String basis}) {
+  if (body.trim().isEmpty) return null;
+  final title = _htmlTitle(body);
+  String? jsonField(List<String> keys) {
+    for (final key in keys) {
+      final m = RegExp(
+        '"?$key"?\\s*[:=]\\s*"([^"]{2,60})"',
+        caseSensitive: false,
+      ).firstMatch(body);
+      final v = m?.group(1)?.trim();
+      if (v != null && v.isNotEmpty && !v.contains(' ' * 3)) return v;
+    }
+    return null;
+  }
+
+  var model = jsonField([
+    'modelName',
+    'deviceModel',
+    'productName',
+    'productModel',
+    'hardwareModel',
+    'routerModel',
+    'model',
+    'board_name',
+    'boardName',
+  ]);
+  final manufacturerField = jsonField([
+    'manufacturer',
+    'vendor',
+    'brand',
+    'company',
+  ]);
+  var firmware = jsonField([
+    'firmwareVersion',
+    'firmware',
+    'softwareVersion',
+    'version',
+  ]);
+  // Wiersze etykiet w HTML/tekście: Model, Nazwa modelu, Firmware…
+  final text = sanitizeDiagnostic(body, maxLength: 20000);
+  model ??= extractModelFromText(text)?.model;
+  firmware ??= RegExp(
+      r'(?:firmware(?:\s*version)?|wersja oprogramowania|software version)'
+      r'\s*[:\-]?\s*([0-9][0-9A-Za-z.\-]{2,30})',
+      caseSensitive: false,
+    ).firstMatch(text)?.group(1);
+  final extracted = extractModelFromText(
+    '${title ?? ''} ${model ?? ''} $text',
+  );
+  final spec = matchHardware(
+    '${manufacturerField ?? ''} ${model ?? ''} ${title ?? ''} $text',
+  );
+  final finalModel = spec?.model ?? model ?? extracted?.model;
+  final manufacturer =
+      spec?.manufacturer ??
+      manufacturerField ??
+      extracted?.manufacturer ??
+      matchManufacturer('${title ?? ''} $text');
+  if (finalModel == null && manufacturer == null) return null;
+  // Samo słowo firmware (np. OpenWrt) nie jest modelem sprzętu.
+  final cleanModel =
+      finalModel != null && detectFirmware(finalModel) != null
+      ? null
+      : finalModel;
+  if (cleanModel == null && manufacturer == null) return null;
+  return RouterLoginResult(
+    manufacturer: manufacturer,
+    model: cleanModel,
+    firmware: firmware ?? detectFirmware(text)?.displayName,
+    basis: basis,
+  );
+}
+
+/// Parsuje odpowiedź MikroTik REST (/rest/system/resource,
+/// /rest/system/routerboard): board-name, version, model.
+RouterLoginResult? parseMikrotikRest(String? resource, String? routerboard) {
+  String? field(String? body, String key) {
+    if (body == null) return null;
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map) return (decoded[key] as String?)?.trim();
+    } catch (_) {}
+    return null;
+  }
+
+  final model =
+      field(routerboard, 'model') ?? field(resource, 'board-name');
+  final version = field(resource, 'version');
+  if (model == null && version == null) return null;
+  return RouterLoginResult(
+    manufacturer: 'MikroTik',
+    model: model,
+    firmware: version == null ? 'RouterOS' : 'RouterOS $version',
+    basis: 'odczytane po zalogowaniu do routera (MikroTik REST), tylko odczyt',
+  );
+}
+
 HttpClient _localClient() => HttpClient()
   ..connectionTimeout = const Duration(seconds: 4)
   // Certyfikat self-signed routera w sieci lokalnej: akceptujemy tylko
   // do tego odczytu sprzętu, połączenie idzie wyłącznie do bramy.
   ..badCertificateCallback = (cert, host, port) => true;
+
+class _PanelResponse {
+  const _PanelResponse(this.status, this.body, this.cookies, this.location);
+  final int status;
+  final String body;
+  final List<String> cookies;
+  final String? location;
+}
+
+Future<_PanelResponse?> _panelRequest(
+  HttpClient client,
+  String method,
+  Uri uri, {
+  String? body,
+  ContentType? contentType,
+  Map<String, String> headers = const {},
+}) async {
+  try {
+    final req = await client
+        .openUrl(method, uri)
+        .timeout(const Duration(seconds: 4));
+    req.followRedirects = false;
+    req.headers.set('User-Agent', 'MonterSieci-WiFi-Tester');
+    headers.forEach(req.headers.set);
+    if (contentType != null) req.headers.contentType = contentType;
+    if (body != null) req.write(body);
+    final resp = await req.close().timeout(const Duration(seconds: 4));
+    var text = await resp
+        .transform(utf8.decoder)
+        .take(32)
+        .join()
+        .timeout(const Duration(seconds: 4));
+    if (text.length > 48000) text = text.substring(0, 48000);
+    final cookies = (resp.headers['set-cookie'] ?? const <String>[])
+        .map((c) => c.split(';').first.trim())
+        .where((c) => c.contains('='))
+        .toList();
+    return _PanelResponse(
+      resp.statusCode,
+      text,
+      cookies,
+      resp.headers.value('location'),
+    );
+  } catch (_) {
+    return null;
+  }
+}
 
 Future<String?> _postJson(
   String scheme,
@@ -2009,18 +2211,14 @@ Future<String?> _postJson(
 ) async {
   final client = _localClient();
   try {
-    final req = await client
-        .postUrl(Uri(scheme: scheme, host: gateway, path: path))
-        .timeout(const Duration(seconds: 4));
-    req.headers.contentType = ContentType.json;
-    req.write(jsonEncode(payload));
-    final resp = await req.close().timeout(const Duration(seconds: 4));
-    return await resp
-        .transform(utf8.decoder)
-        .join()
-        .timeout(const Duration(seconds: 4));
-  } catch (_) {
-    return null;
+    final resp = await _panelRequest(
+      client,
+      'POST',
+      Uri(scheme: scheme, host: gateway, path: path),
+      body: jsonEncode(payload),
+      contentType: ContentType.json,
+    );
+    return resp?.body;
   } finally {
     client.close(force: true);
   }
@@ -2031,6 +2229,7 @@ Future<RouterLoginResult?> _loginUbus(
   String gateway,
   String username,
   String password,
+  List<String> diag,
 ) async {
   final loginBody = await _postJson(scheme, gateway, '/ubus', {
     'jsonrpc': '2.0',
@@ -2043,16 +2242,33 @@ Future<RouterLoginResult?> _loginUbus(
       {'username': username, 'password': password},
     ],
   });
-  if (loginBody == null) return null;
+  if (loginBody == null) {
+    diag.add('ubus $scheme: brak odpowiedzi');
+    return null;
+  }
   String? session;
+  var isUbus = false;
   try {
     final decoded = jsonDecode(loginBody);
-    final result = (decoded as Map)['result'];
-    if (result is List && result.length > 1 && result[1] is Map) {
-      session = (result[1] as Map)['ubus_rpc_session'] as String?;
+    if (decoded is Map && decoded.containsKey('result')) {
+      isUbus = true;
+      final result = decoded['result'];
+      if (result is List && result.length > 1 && result[1] is Map) {
+        session = (result[1] as Map)['ubus_rpc_session'] as String?;
+      }
     }
   } catch (_) {}
+  if (!isUbus) {
+    // To nie jest OpenWrt (np. panel producenta): nie zgłaszamy błędu
+    // logowania, tylko próbujemy kolejnych metod.
+    diag.add(
+      'ubus $scheme: odpowiedź nie jest ubus '
+      '(${sanitizeDiagnostic(loginBody, maxLength: 160)})',
+    );
+    return null;
+  }
   if (session == null) {
+    diag.add('ubus $scheme: logowanie odrzucone przez OpenWrt');
     return const RouterLoginResult(
       basis: 'logowanie ubus',
       error: 'Logowanie odrzucone. Sprawdź login i hasło do routera.',
@@ -2065,9 +2281,9 @@ Future<RouterLoginResult?> _loginUbus(
       'method': 'call',
       'params': [session, 'system', 'board', <String, Object?>{}],
     });
+    diag.add('ubus $scheme: zalogowano, odczyt system board');
     return parseUbusBoard(boardBody);
   } finally {
-    // Zamknij sesję od razu po odczycie.
     await _postJson(scheme, gateway, '/ubus', {
       'jsonrpc': '2.0',
       'id': 3,
@@ -2082,67 +2298,262 @@ Future<RouterLoginResult?> _loginLuci(
   String gateway,
   String username,
   String password,
+  List<String> diag,
 ) async {
   final client = _localClient();
   try {
-    final req = await client
-        .postUrl(Uri(scheme: scheme, host: gateway, path: '/cgi-bin/luci'))
-        .timeout(const Duration(seconds: 4));
-    req.followRedirects = false;
-    req.headers.contentType = ContentType(
-      'application',
-      'x-www-form-urlencoded',
+    final resp = await _panelRequest(
+      client,
+      'POST',
+      Uri(scheme: scheme, host: gateway, path: '/cgi-bin/luci'),
+      body:
+          'luci_username=${Uri.encodeQueryComponent(username)}'
+          '&luci_password=${Uri.encodeQueryComponent(password)}',
+      contentType: ContentType('application', 'x-www-form-urlencoded'),
     );
-    req.write(
-      'luci_username=${Uri.encodeQueryComponent(username)}'
-      '&luci_password=${Uri.encodeQueryComponent(password)}',
-    );
-    final resp = await req.close().timeout(const Duration(seconds: 4));
-    await resp.drain<void>();
-    final cookies = resp.headers['set-cookie'] ?? const <String>[];
-    final sysauth = cookies
+    if (resp == null) {
+      diag.add('LuCI $scheme: brak odpowiedzi');
+      return null;
+    }
+    final sysauth = resp.cookies
         .where((c) => c.startsWith('sysauth'))
-        .map((c) => c.split(';').first)
         .firstOrNull;
+    final looksLuci =
+        resp.body.toLowerCase().contains('luci') ||
+        resp.cookies.any((c) => c.startsWith('sysauth'));
     if (sysauth == null) {
+      if (!looksLuci) {
+        diag.add(
+          'LuCI $scheme: to nie jest panel LuCI (status ${resp.status}, '
+          'tytuł: ${_htmlTitle(resp.body) ?? 'brak'})',
+        );
+        return null;
+      }
+      diag.add('LuCI $scheme: logowanie odrzucone');
       return const RouterLoginResult(
         basis: 'logowanie LuCI',
         error: 'Logowanie odrzucone. Sprawdź login i hasło do routera.',
       );
     }
-    final statusReq = await client
-        .getUrl(
-          Uri(
-            scheme: scheme,
-            host: gateway,
-            path: '/cgi-bin/luci/admin/status/overview',
-          ),
-        )
-        .timeout(const Duration(seconds: 4));
-    statusReq.headers.set('cookie', sysauth);
-    final statusResp = await statusReq.close().timeout(
-      const Duration(seconds: 4),
+    final status = await _panelRequest(
+      client,
+      'GET',
+      Uri(
+        scheme: scheme,
+        host: gateway,
+        path: '/cgi-bin/luci/admin/status/overview',
+      ),
+      headers: {'cookie': sysauth},
     );
-    final html = await statusResp
-        .transform(utf8.decoder)
-        .join()
-        .timeout(const Duration(seconds: 4));
-    // Wyloguj sesję LuCI.
     try {
-      final out = await client
-          .getUrl(
-            Uri(
-              scheme: scheme,
-              host: gateway,
-              path: '/cgi-bin/luci/admin/logout',
-            ),
-          )
-          .timeout(const Duration(seconds: 3));
-      out.headers.set('cookie', sysauth);
-      await (await out.close()).drain<void>();
+      await _panelRequest(
+        client,
+        'GET',
+        Uri(scheme: scheme, host: gateway, path: '/cgi-bin/luci/admin/logout'),
+        headers: {'cookie': sysauth},
+      );
     } catch (_) {}
-    return parseLuciStatus(html);
-  } catch (_) {
+    diag.add('LuCI $scheme: zalogowano, strona statusu odczytana');
+    return status == null ? null : parseLuciStatus(status.body);
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<RouterLoginResult?> _loginMikrotik(
+  String gateway,
+  String username,
+  String password,
+  List<String> diag,
+) async {
+  final client = _localClient();
+  final auth =
+      'Basic ${base64Encode(utf8.encode('$username:$password'))}';
+  try {
+    for (final scheme in const ['https', 'http']) {
+      final resource = await _panelRequest(
+        client,
+        'GET',
+        Uri(scheme: scheme, host: gateway, path: '/rest/system/resource'),
+        headers: {'authorization': auth},
+      );
+      if (resource == null || resource.status == 404) continue;
+      if (resource.status == 401) {
+        diag.add('MikroTik REST $scheme: logowanie odrzucone');
+        continue;
+      }
+      final board = await _panelRequest(
+        client,
+        'GET',
+        Uri(scheme: scheme, host: gateway, path: '/rest/system/routerboard'),
+        headers: {'authorization': auth},
+      );
+      final result = parseMikrotikRest(resource.body, board?.body);
+      if (result != null) {
+        diag.add('MikroTik REST $scheme: odczytano sprzęt');
+        return result;
+      }
+    }
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// Logowanie formularzem panelu producenta (TP-Link, ASUS, Xiaomi,
+/// Netgear, D-Link, Tenda, Mercusys, FRITZ!Box i podobne): odczytujemy
+/// stronę logowania, wysyłamy typowe pola loginu/hasła z ciasteczkami,
+/// a potem strony statusu. Tylko odczyt, sesja nie jest zapisywana.
+Future<RouterLoginResult?> _loginFormPanel(
+  String gateway,
+  String username,
+  String password,
+  List<String> diag,
+) async {
+  final client = _localClient();
+  try {
+    for (final (scheme, port) in const [
+      ('http', 80),
+      ('https', 443),
+      ('http', 8080),
+      ('https', 8443),
+    ]) {
+      final base = Uri(scheme: scheme, host: gateway, port: port);
+      final home = await _panelRequest(client, 'GET', base);
+      if (home == null) continue;
+      final title = _htmlTitle(home.body);
+      diag.add(
+        'panel $scheme:$port status ${home.status}, '
+        'tytuł: ${title ?? 'brak'}',
+      );
+      // Model czasem widać już na stronie logowania producenta.
+      final fromHome = parsePanelPage(
+        home.body,
+        basis: 'odczytane ze strony logowania panelu producenta',
+      );
+      if (fromHome?.model != null) return fromHome;
+
+      // Pola formularza ze strony + typowe nazwy pól producentów.
+      final fieldNames = RegExp(
+        r'name=["\x27]([A-Za-z0-9_\-\[\]]+)["\x27]',
+        caseSensitive: false,
+      ).allMatches(home.body).map((m) => m.group(1)!).toSet();
+      final userFields = <String>{
+        ...fieldNames.where(
+          (f) => RegExp(
+            r'user|login|account|name',
+            caseSensitive: false,
+          ).hasMatch(f),
+        ),
+        'username',
+        'login_username',
+        'user',
+        'account',
+        'luci_username',
+      };
+      final passFields = <String>{
+        ...fieldNames.where(
+          (f) => RegExp(r'pass|pwd', caseSensitive: false).hasMatch(f),
+        ),
+        'password',
+        'login_passwd',
+        'passwd',
+        'pwd',
+        'luci_password',
+      };
+      final formAction = RegExp(
+        r'<form[^>]*action=["\x27]([^"\x27]+)["\x27]',
+        caseSensitive: false,
+      ).firstMatch(home.body)?.group(1);
+      final loginPaths = <String>{
+        if (formAction != null && !formAction.startsWith('http'))
+          formAction.startsWith('/') ? formAction : '/$formAction',
+        '/login.cgi',
+        '/cgi-bin/luci',
+        '/login',
+        '/api/login',
+        '/',
+      };
+      final cookieHeader = home.cookies.join('; ');
+      for (final path in loginPaths) {
+        for (final userField in userFields.take(3)) {
+          for (final passField in passFields.take(3)) {
+            final encodedPass = passField == 'login_passwd'
+                ? base64Encode(utf8.encode(password))
+                : password;
+            final resp = await _panelRequest(
+              client,
+              'POST',
+              base.resolve(path),
+              body:
+                  '${Uri.encodeQueryComponent(userField)}='
+                  '${Uri.encodeQueryComponent(username)}&'
+                  '${Uri.encodeQueryComponent(passField)}='
+                  '${Uri.encodeQueryComponent(encodedPass)}',
+              contentType: ContentType(
+                'application',
+                'x-www-form-urlencoded',
+              ),
+              headers: {
+                if (cookieHeader.isNotEmpty) 'cookie': cookieHeader,
+                'referer': base.toString(),
+              },
+            );
+            if (resp == null) continue;
+            final cookies = {...home.cookies, ...resp.cookies}.join('; ');
+            final fromLogin = parsePanelPage(
+              resp.body,
+              basis:
+                  'odczytane po zalogowaniu do routera (panel producenta), '
+                  'tylko odczyt',
+            );
+            if (fromLogin?.model != null &&
+                resp.status != 401 &&
+                !resp.body.toLowerCase().contains('incorrect password')) {
+              diag.add('panel $scheme:$port$path: zalogowano, model odczytany');
+              return fromLogin;
+            }
+            // Strony statusu po zalogowaniu (różni producenci).
+            if (cookies.isNotEmpty && resp.status < 400) {
+              for (final statusPath in const [
+                '/',
+                '/index.html',
+                '/status.html',
+                '/cgi-bin/luci/admin/status/overview',
+                '/ajax_status.xml',
+                '/appGet.cgi?hook=nvram_get(productid)',
+                '/api/system/status',
+                '/data.lua?xhr=1&page=overview',
+              ]) {
+                final status = await _panelRequest(
+                  client,
+                  'GET',
+                  base.resolve(statusPath),
+                  headers: {'cookie': cookies},
+                );
+                if (status == null || status.status >= 400) continue;
+                final parsed = parsePanelPage(
+                  status.body,
+                  basis:
+                      'odczytane po zalogowaniu do routera '
+                      '(strona statusu producenta), tylko odczyt',
+                );
+                if (parsed?.model != null) {
+                  diag.add(
+                    'panel $scheme:$port$statusPath: model ze strony statusu',
+                  );
+                  return parsed;
+                }
+              }
+            }
+          }
+        }
+      }
+      diag.add(
+        'panel $scheme:$port: treść strony logowania: '
+        '${sanitizeDiagnostic(home.body, maxLength: 500)}',
+      );
+    }
     return null;
   } finally {
     client.close(force: true);
@@ -2153,42 +2564,48 @@ Future<RouterLoginResult?> _loginBasicAuth(
   String gateway,
   String username,
   String password,
+  List<String> diag,
 ) async {
   final client = _localClient();
   try {
-    final req = await client
-        .getUrl(Uri(scheme: 'http', host: gateway, path: '/'))
-        .timeout(const Duration(seconds: 4));
-    req.headers.set(
-      'authorization',
-      'Basic ${base64Encode(utf8.encode('$username:$password'))}',
-    );
-    final resp = await req.close().timeout(const Duration(seconds: 4));
-    final body = await resp
-        .transform(utf8.decoder)
-        .join()
-        .timeout(const Duration(seconds: 4));
-    if (resp.statusCode == 401) {
-      return const RouterLoginResult(
-        basis: 'logowanie Basic Auth',
-        error: 'Logowanie odrzucone. Sprawdź login i hasło do routera.',
+    for (final scheme in const ['http', 'https']) {
+      final resp = await _panelRequest(
+        client,
+        'GET',
+        Uri(scheme: scheme, host: gateway, path: '/'),
+        headers: {
+          'authorization':
+              'Basic ${base64Encode(utf8.encode('$username:$password'))}',
+        },
       );
+      if (resp == null) continue;
+      diag.add(
+        'Basic Auth $scheme: status ${resp.status}, '
+        'tytuł: ${_htmlTitle(resp.body) ?? 'brak'}',
+      );
+      if (resp.status == 401) continue;
+      final parsed = parsePanelPage(
+        resp.body,
+        basis: 'odczytane po zalogowaniu do routera (panel WWW), tylko odczyt',
+      );
+      if (parsed != null && parsed.model != null) return parsed;
+      final ident = identifyRouter(
+        panel: PanelInfo(
+          title: _htmlTitle(resp.body),
+          bodyText: resp.body,
+          path: '/',
+        ),
+      );
+      if (ident.model != null || ident.manufacturer != null) {
+        return RouterLoginResult(
+          manufacturer: ident.manufacturer,
+          model: ident.model,
+          firmware: ident.firmware?.displayName,
+          basis:
+              'odczytane po zalogowaniu do routera (panel WWW), tylko odczyt',
+        );
+      }
     }
-    final title = RegExp(
-      r'<title[^>]*>([^<]+)</title>',
-      caseSensitive: false,
-    ).firstMatch(body)?.group(1)?.trim();
-    final ident = identifyRouter(
-      panel: PanelInfo(title: title, bodyText: body, path: '/'),
-    );
-    if (ident.model == null && ident.manufacturer == null) return null;
-    return RouterLoginResult(
-      manufacturer: ident.manufacturer,
-      model: ident.model,
-      firmware: ident.firmware?.displayName,
-      basis: 'odczytane po zalogowaniu do routera (panel WWW), tylko odczyt',
-    );
-  } catch (_) {
     return null;
   } finally {
     client.close(force: true);
@@ -2198,28 +2615,48 @@ Future<RouterLoginResult?> _loginBasicAuth(
 /// Opcjonalne logowanie do bramy wyłącznie po to, żeby poznać sprzęt.
 /// Hasło żyje tylko w pamięci na czas wywołania: nie jest zapisywane,
 /// logowane ani wysyłane nigdzie poza adres bramy w sieci lokalnej.
+/// Wynik zawsze niesie diagnostykę prób (bez hasła) do ekranu Sprzęt.
 Future<RouterLoginResult> loginToRouter({
   required String gateway,
   required String username,
   required String password,
 }) async {
+  final diag = <String>['brama: $gateway, login: $username'];
+  RouterLoginResult withDiag(RouterLoginResult r) => RouterLoginResult(
+    manufacturer: r.manufacturer,
+    model: r.model,
+    boardName: r.boardName,
+    firmware: r.firmware,
+    kernel: r.kernel,
+    basis: r.basis,
+    error: r.error,
+    diagnostic: diag.join('\n'),
+  );
+
   for (final scheme in const ['http', 'https']) {
-    final ubus = await _loginUbus(scheme, gateway, username, password);
-    if (ubus != null && ubus.ok) return ubus;
-    if (ubus?.error != null) return ubus!;
+    final ubus = await _loginUbus(scheme, gateway, username, password, diag);
+    if (ubus != null && ubus.ok) return withDiag(ubus);
+    if (ubus?.error != null) return withDiag(ubus!);
   }
   for (final scheme in const ['http', 'https']) {
-    final luci = await _loginLuci(scheme, gateway, username, password);
-    if (luci != null && luci.ok) return luci;
-    if (luci?.error != null) return luci!;
+    final luci = await _loginLuci(scheme, gateway, username, password, diag);
+    if (luci != null && luci.ok) return withDiag(luci);
+    if (luci?.error != null) return withDiag(luci!);
   }
-  final basic = await _loginBasicAuth(gateway, username, password);
-  if (basic != null) return basic;
-  return const RouterLoginResult(
-    basis: 'logowanie do routera',
-    error:
-        'Nie udało się odczytać sprzętu po zalogowaniu. Logowanie do '
-        'tego modelu może nie być jeszcze obsługiwane; zostaje wybór '
-        'ręczny modelu z bazy albo wpis z tabliczki.',
+  final mikrotik = await _loginMikrotik(gateway, username, password, diag);
+  if (mikrotik != null && mikrotik.ok) return withDiag(mikrotik);
+  final form = await _loginFormPanel(gateway, username, password, diag);
+  if (form != null && form.ok) return withDiag(form);
+  final basic = await _loginBasicAuth(gateway, username, password, diag);
+  if (basic != null && basic.ok) return withDiag(basic);
+  return withDiag(
+    const RouterLoginResult(
+      basis: 'logowanie do routera',
+      error:
+          'Nie udało się odczytać modelu po zalogowaniu. Panel tego '
+          'routera może wymagać innego sposobu logowania. Skopiuj tekst '
+          'z sekcji „Diagnostyka rozpoznania” poniżej i podeślij go '
+          'Mario, albo wpisz model z tabliczki.',
+    ),
   );
 }

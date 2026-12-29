@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import 'devices.dart';
@@ -434,7 +435,11 @@ class DataRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Stałe proporcje kolumn: długa wartość (pasma/prędkości,
+          // porty, adres strony producenta) zawija się w swojej
+          // kolumnie i nie rozpycha wiersza ani nie ściska etykiety.
           Expanded(
+            flex: 2,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -447,18 +452,25 @@ class DataRow extends StatelessWidget {
               ],
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                value,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14,
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 3,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  value,
+                  textAlign: TextAlign.right,
+                  softWrap: true,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    height: 1.3,
+                  ),
                 ),
-              ),
-              sourceChip(source),
-            ],
+                sourceChip(source),
+              ],
+            ),
           ),
         ],
       ),
@@ -1953,6 +1965,11 @@ class _HardwarePageState extends State<HardwarePage> {
   bool _ocrBusy = false;
   String? _nameplateSource;
 
+  /// Surowy odczyt do diagnostyki: próby logowania i tekst OCR tabliczki.
+  /// Bez hasła; monter może skopiować i podesłać, gdy rozpoznanie padnie.
+  String? _loginDiagnostic;
+  String? _ocrDiagnostic;
+
   /// Tożsamość bieżącej sieci z MAC bramy, gdy znany (skan/ARP).
   RouterNetworkIdentity get _identity =>
       routerIdentityOf(widget.network)
@@ -2013,6 +2030,8 @@ class _HardwarePageState extends State<HardwarePage> {
         _savedSource = null;
         _savedIdentity = null;
         _nameplateSource = null;
+        _loginDiagnostic = null;
+        _ocrDiagnostic = null;
         _onlineSpec = null;
         _onlineForKey = null;
       });
@@ -2237,6 +2256,7 @@ class _HardwarePageState extends State<HardwarePage> {
       _loggingIn = true;
       _loginResult = null;
       _loginError = null;
+      _loginDiagnostic = null;
       _hideSavedRouter = true;
       _onlineSpec = null;
       _onlineForKey = null;
@@ -2272,6 +2292,7 @@ class _HardwarePageState extends State<HardwarePage> {
       );
       return;
     }
+    _loginDiagnostic = result.diagnostic;
     if (result.ok) {
       setState(() {
         _loggingIn = false;
@@ -2361,8 +2382,10 @@ class _HardwarePageState extends State<HardwarePage> {
       await LocalStore.set('hardware:nameplatePhoto', photoPath);
     }
     final candidates = ocrCandidates(ocrText);
+    final extracted = extractModelFromText(ocrText);
     if (!mounted) return;
-    final chosen = await showModalBottomSheet<HardwareSpec>(
+    setState(() => _ocrDiagnostic = ocrText.isEmpty ? null : ocrText);
+    final chosen = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       builder: (context) => SafeArea(
@@ -2397,13 +2420,35 @@ class _HardwarePageState extends State<HardwarePage> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                if (candidates.isEmpty)
+                if (candidates.isEmpty && extracted == null)
                   const Text(
-                    'Nie dopasowano modelu do bazy sprzętu. Wybierz model '
-                    'ręcznie z wyszukiwarki poniżej albo wpisz go z tabliczki.',
+                    'Nie dopasowano modelu do bazy sprzętu. Tekst ze zdjęcia '
+                    'jest zapisany w sekcji „Diagnostyka rozpoznania” na '
+                    'ekranie Sprzęt — skopiuj go i podeślij Mario, albo '
+                    'wybierz model ręcznie z wyszukiwarki poniżej.',
                     style: TextStyle(fontSize: 15, height: 1.35),
                   )
                 else ...[
+                  if (extracted != null) ...[
+                    const Text(
+                      'Model odczytany z tabliczki (może być spoza bazy):',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 8),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.router_outlined, color: cyan),
+                      title: Text(extracted.displayName),
+                      subtitle: Text(
+                        '${extracted.basis}. Po zatwierdzeniu pokaże się '
+                        'jako model routera z przyciskiem pobrania '
+                        'specyfikacji online.',
+                      ),
+                      trailing: const Icon(Icons.check_circle_outline),
+                      onTap: () => Navigator.pop(context, extracted),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   const Text(
                     'Dopasowane modele — dotknij, aby zatwierdzić:',
                     style: TextStyle(fontWeight: FontWeight.w700),
@@ -2431,8 +2476,34 @@ class _HardwarePageState extends State<HardwarePage> {
       ),
     );
     if (chosen == null || !mounted) return;
+    if (chosen is ExtractedModel) {
+      // Model spoza bazy offline: zapisujemy odczytany producent/model,
+      // ekran pokaże go jako model z przyciskiem specyfikacji online.
+      setState(() {
+        _manualSpec = matchHardware(chosen.displayName);
+        _manualManufacturer = chosen.manufacturer ?? '';
+        _manualModelText = chosen.model;
+        _manualManufacturerCtrl.text = _manualManufacturer;
+        _manualModelCtrl.text = _manualModelText;
+        _hideSavedRouter = false;
+        _loginError = null;
+        _onlineSpec = null;
+        _onlineForKey = null;
+        _nameplateSource =
+            'rozpoznane ze zdjęcia tabliczki, zatwierdzone przez montera';
+      });
+      await _saveRouterRecord(
+        source: 'rozpoznane ze zdjęcia tabliczki, zatwierdzone przez montera',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Zatwierdzono model: ${chosen.displayName}')),
+      );
+      return;
+    }
+    final spec = chosen as HardwareSpec;
     await _chooseManual(
-      chosen,
+      spec,
       source: 'rozpoznane ze zdjęcia tabliczki, zatwierdzone przez montera',
     );
     if (!mounted) return;
@@ -3091,6 +3162,80 @@ class _HardwarePageState extends State<HardwarePage> {
               'OCR działa na telefonie, zdjęcie nie jest wysyłane do chmury.',
           style: const TextStyle(color: muted, fontSize: 13),
         ),
+        if (_loginDiagnostic != null || _ocrDiagnostic != null) ...[
+          const SizedBox(height: 16),
+          const Text(
+            'Diagnostyka rozpoznania',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Surowy odczyt z logowania i zdjęcia tabliczki (bez hasła). '
+            'Jeśli router nadal nie jest rozpoznany, skopiuj ten tekst '
+            'i podeślij go Mario.',
+            style: TextStyle(color: muted, fontSize: 14, height: 1.35),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_loginDiagnostic != null) ...[
+                    const Text(
+                      'Logowanie do routera — próby i odpowiedzi panelu:',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    SelectableText(
+                      _loginDiagnostic!,
+                      style: const TextStyle(fontSize: 13, height: 1.35),
+                    ),
+                  ],
+                  if (_ocrDiagnostic != null) ...[
+                    if (_loginDiagnostic != null)
+                      const Divider(height: 20, color: navyBorder),
+                    const Text(
+                      'Tekst odczytany ze zdjęcia tabliczki (OCR):',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    SelectableText(
+                      _ocrDiagnostic!,
+                      style: const TextStyle(fontSize: 13, height: 1.35),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final text = [
+                        if (_loginDiagnostic != null)
+                          'Logowanie do routera:\n$_loginDiagnostic',
+                        if (_ocrDiagnostic != null)
+                          'OCR tabliczki:\n$_ocrDiagnostic',
+                      ].join('\n\n');
+                      final messenger = ScaffoldMessenger.of(context);
+                      await Clipboard.setData(ClipboardData(text: text));
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Skopiowano diagnostykę. Wklej ją Mario w czacie.',
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_outlined),
+                    label: const Text('Kopiuj diagnostykę'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         if (_gatewayDevice == null) ...[
           const SizedBox(height: 10),
           const StageNote(
