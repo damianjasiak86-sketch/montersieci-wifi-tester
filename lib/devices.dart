@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'hardware_db.dart';
 import 'score.dart';
 
 /// Etap 2: urządzenia w sieci lokalnej i rozpoznawanie sprzętu.
@@ -1386,6 +1387,8 @@ class PanelInfo {
     this.certIssuer,
     this.cookieNames,
     this.redirectLocation,
+    this.bodyText,
+    this.path,
   });
   final String? title;
   final String? server;
@@ -1397,6 +1400,11 @@ class PanelInfo {
   final String? cookieNames;
   final String? redirectLocation;
 
+  /// Początek treści strony (strona logowania), tylko do parsowania
+  /// wskazówek typu LuCI/OpenWrt; nie pokazujemy go w UI wprost.
+  final String? bodyText;
+  final String? path;
+
   String get allText => [
     title,
     server,
@@ -1405,6 +1413,8 @@ class PanelInfo {
     certIssuer,
     cookieNames,
     redirectLocation,
+    bodyText,
+    path,
   ].whereType<String>().join(' ').trim();
 
   /// Czytelny opis do UI.
@@ -1426,17 +1436,19 @@ class PanelInfo {
 /// Obsługujemy to wszystko; certyfikat akceptujemy tylko do odczytu
 /// tytułu/nagłówków panelu lokalnego, nic nie wysyłamy.
 Future<PanelInfo?> fetchPanelInfo(String gatewayIp) async {
-  const attempts = <(String, int)>[
-    ('http', 80),
-    ('https', 443),
-    ('http', 8080),
-    ('https', 8443),
-    ('https', 4444),
-    ('http', 8000),
+  const attempts = <(String, int, String)>[
+    ('http', 80, '/'),
+    ('http', 80, '/cgi-bin/luci/'),
+    ('https', 443, '/'),
+    ('https', 443, '/cgi-bin/luci/'),
+    ('http', 8080, '/'),
+    ('https', 8443, '/'),
+    ('https', 4444, '/'),
+    ('http', 8000, '/'),
   ];
   PanelInfo? best;
-  for (final (scheme, port) in attempts) {
-    final info = await _fetchPanelOnce(gatewayIp, scheme, port, '/');
+  for (final (scheme, port, path) in attempts) {
+    final info = await _fetchPanelOnce(gatewayIp, scheme, port, path);
     if (info == null) continue;
     // Tytuł strony to najsilniejsza wskazówka — zwracamy od razu.
     if (info.title != null && info.title!.trim().isNotEmpty) return info;
@@ -1486,11 +1498,12 @@ Future<PanelInfo?> _fetchPanelOnce(
         .where((c) => c.isNotEmpty)
         .join(', ');
     final location = response.headers.value('location');
-    final body = await response
+    var body = await response
         .transform(utf8.decoder)
-        .take(8)
+        .take(24)
         .join()
         .timeout(const Duration(seconds: 2));
+    if (body.length > 24000) body = body.substring(0, 24000);
     var title = RegExp(
       r'<title[^>]*>([^<]+)</title>',
       caseSensitive: false,
@@ -1514,6 +1527,8 @@ Future<PanelInfo?> _fetchPanelOnce(
           ? null
           : cookieNames,
       redirectLocation: location ?? metaRefresh,
+      bodyText: body.isEmpty ? null : body,
+      path: path,
     );
 
     // Przekierowanie (typowe HTTP -> HTTPS na routerze): idź za nim
@@ -1545,6 +1560,8 @@ Future<PanelInfo?> _fetchPanelOnce(
             certIssuer: followed.certIssuer ?? info.certIssuer,
             cookieNames: followed.cookieNames ?? info.cookieNames,
             redirectLocation: info.redirectLocation,
+            bodyText: followed.bodyText ?? info.bodyText,
+            path: followed.path ?? info.path,
           );
         }
       }
@@ -1603,6 +1620,250 @@ Future<GatewayInfo> fetchGatewayInfo(String gatewayIp) async {
   return GatewayInfo(
     panel: results[0] as PanelInfo?,
     sshBanner: results[1] as String?,
+  );
+}
+
+
+// ------------------------------------------- firmware vs model (OpenWrt)
+
+/// Rozpoznane oprogramowanie routera, osobno od modelu sprzętu.
+/// Np. OpenWrt LuCI może działać na sprzęcie wielu producentów, więc
+/// wykrycie LuCI nie mówi, jaki to model.
+class FirmwareInfo {
+  const FirmwareInfo({
+    required this.name,
+    this.version,
+    required this.basis,
+    required this.confidence,
+  });
+  final String name;
+  final String? version;
+  final String basis;
+
+  /// wysoka / średnia / niska
+  final String confidence;
+
+  String get displayName => version == null ? name : '$name $version';
+}
+
+/// Wykrywanie oprogramowania z tekstu panelu/SSH/UPnP, bez logowania.
+/// Rozpoznaje m.in. stronę logowania LuCI (/cgi-bin/luci, /luci-static/,
+/// ciasteczko sysauth, stopkę „Powered by LuCI openwrt-… branch”).
+FirmwareInfo? detectFirmware(String? text) {
+  if (text == null || text.trim().isEmpty) return null;
+  final t = text.toLowerCase();
+  final isLuci = t.contains('luci') ||
+      t.contains('/cgi-bin/luci') ||
+      t.contains('luci-static') ||
+      t.contains('sysauth');
+  if (isLuci || t.contains('openwrt')) {
+    String? version;
+    final branch =
+        RegExp(r'openwrt[- ](\d+\.\d+(?:\.\d+)?)').firstMatch(t);
+    final release =
+        RegExp(r'openwrt\s+(\d+\.\d+\.\d+)').firstMatch(t);
+    version = release?.group(1) ?? branch?.group(1);
+    return FirmwareInfo(
+      name: 'OpenWrt LuCI',
+      version: version,
+      basis: isLuci
+          ? 'wykryte z panelu WWW (strona logowania LuCI)'
+          : 'wykryte z odpowiedzi urządzenia (OpenWrt)',
+      confidence: 'wysoka',
+    );
+  }
+  if (t.contains('routeros') || t.contains('rosssh') || t.contains('webfig')) {
+    return const FirmwareInfo(
+      name: 'MikroTik RouterOS',
+      basis: 'wykryte z panelu WWW / banera SSH',
+      confidence: 'wysoka',
+    );
+  }
+  if (t.contains('sfos') || t.contains('sophos')) {
+    return const FirmwareInfo(
+      name: 'Sophos SFOS',
+      basis: 'wykryte z panelu WWW',
+      confidence: 'wysoka',
+    );
+  }
+  if (t.contains('opnsense')) {
+    return const FirmwareInfo(
+      name: 'OPNsense',
+      basis: 'wykryte z panelu WWW',
+      confidence: 'wysoka',
+    );
+  }
+  if (t.contains('pfsense')) {
+    return const FirmwareInfo(
+      name: 'pfSense',
+      basis: 'wykryte z panelu WWW',
+      confidence: 'wysoka',
+    );
+  }
+  if (t.contains('asuswrt')) {
+    return const FirmwareInfo(
+      name: 'ASUSWRT',
+      basis: 'wykryte z panelu WWW',
+      confidence: 'średnia',
+    );
+  }
+  if (t.contains('fritz!os') || t.contains('fritzbox')) {
+    return const FirmwareInfo(
+      name: 'FRITZ!OS',
+      basis: 'wykryte z panelu WWW',
+      confidence: 'średnia',
+    );
+  }
+  return null;
+}
+
+/// Producent z prefiksu MAC (OUI), tylko jako wskazówka: OUI mówi
+/// o producencie interfejsu, nie o modelu. Lista celowo krótka
+/// i tylko z pewnymi prefiksami; brak wpisu = brak wskazówki.
+String? ouiManufacturer(String? mac) {
+  if (mac == null) return null;
+  final hex = mac.toUpperCase().replaceAll(RegExp(r'[^0-9A-F]'), '');
+  if (hex.length < 6) return null;
+  const oui = <String, String>{
+    '50C7BF': 'TP-Link',
+    'E848B8': 'TP-Link',
+    '98DAC4': 'TP-Link',
+    '286C07': 'Xiaomi',
+    '640980': 'Xiaomi',
+    '1C872C': 'ASUS',
+    '2C56DC': 'ASUS',
+    'AC9E17': 'ASUS',
+    '00146C': 'Netgear',
+    '204E7F': 'Netgear',
+    '841B5E': 'Netgear',
+    '149182': 'Linksys',
+    '48F8B3': 'Linksys',
+    '4C5E0C': 'MikroTik',
+    '64D154': 'MikroTik',
+    'B869F4': 'MikroTik',
+    'D401C3': 'MikroTik',
+    '00156D': 'Ubiquiti',
+    '0418D6': 'Ubiquiti',
+    '24A43C': 'Ubiquiti',
+    '788A20': 'Ubiquiti',
+    'F09FC2': 'Ubiquiti',
+    '00040E': 'FRITZ! (AVM)',
+    '3431C4': 'FRITZ! (AVM)',
+    '3810D5': 'FRITZ! (AVM)',
+    '9483C4': 'GL.iNet',
+  };
+  return oui[hex.substring(0, 6)];
+}
+
+/// Pełne rozpoznanie routera z rozdzielonym producentem, modelem
+/// i oprogramowaniem oraz osobną pewnością dla każdego z nich.
+class RouterIdentification {
+  const RouterIdentification({
+    this.manufacturer,
+    this.manufacturerConfidence,
+    this.manufacturerBasis,
+    this.model,
+    this.modelConfidence,
+    this.modelBasis,
+    this.spec,
+    this.firmware,
+  });
+  final String? manufacturer;
+  final String? manufacturerConfidence;
+  final String? manufacturerBasis;
+  final String? model;
+  final String? modelConfidence;
+  final String? modelBasis;
+  final HardwareSpec? spec;
+  final FirmwareInfo? firmware;
+
+  bool get isOpenWrt => firmware?.name.startsWith('OpenWrt') ?? false;
+}
+
+RouterIdentification identifyRouter({
+  String? upnpManufacturer,
+  String? upnpModel,
+  String? friendlyName,
+  String? hostname,
+  PanelInfo? panel,
+  String? panelServer,
+  String? sshBanner,
+  String? macAddress,
+  String? bssid,
+}) {
+  final upnpText = [upnpManufacturer, upnpModel, friendlyName, hostname]
+      .whereType<String>()
+      .join(' ');
+  final panelText = '${panel?.allText ?? ''} ${panelServer ?? ''}';
+  final allText = '$upnpText $panelText ${sshBanner ?? ''}';
+  final firmware = detectFirmware(allText);
+
+  // Model: najpierw UPnP (najpewniejsze), potem hostname/panel/SSH.
+  // Wpis firmware z bazy (OpenWrt) nigdy nie jest modelem.
+  var spec = matchHardware(upnpText);
+  var modelBasis = spec == null ? null : 'model z opisu UPnP bramy';
+  var modelConfidence = spec == null ? null : 'wysoka';
+  if (spec == null) {
+    spec = matchHardware('$hostname $panelText ${sshBanner ?? ''}');
+    if (spec != null) {
+      modelBasis = 'model z nazwy w sieci / panelu WWW / banera SSH';
+      modelConfidence = 'średnia';
+    }
+  }
+  String? model = spec?.model;
+  if (model == null &&
+      upnpModel != null &&
+      upnpModel.trim().isNotEmpty &&
+      detectFirmware(upnpModel) == null) {
+    model = upnpModel.trim();
+    modelBasis = 'model z opisu UPnP bramy (spoza bazy offline)';
+    modelConfidence = 'wysoka';
+  }
+
+  String? manufacturer = spec?.manufacturer;
+  String? manufacturerBasis =
+      spec == null ? null : 'producent modelu dopasowanego do bazy';
+  String? manufacturerConfidence = modelConfidence;
+  if (manufacturer == null &&
+      upnpManufacturer != null &&
+      upnpManufacturer.trim().isNotEmpty &&
+      detectFirmware(upnpManufacturer) == null) {
+    manufacturer = upnpManufacturer.trim();
+    manufacturerBasis = 'producent z opisu UPnP bramy';
+    manufacturerConfidence = 'wysoka';
+  }
+  if (manufacturer == null) {
+    manufacturer = matchManufacturer(allText);
+    if (manufacturer != null) {
+      manufacturerBasis = 'producent z panelu WWW / nazwy w sieci';
+      manufacturerConfidence = 'średnia';
+    }
+  }
+  if (manufacturer == null) {
+    manufacturer = ouiManufacturer(macAddress);
+    if (manufacturer != null) {
+      manufacturerBasis = 'wskazówka z adresu MAC bramy (OUI), nie model';
+      manufacturerConfidence = 'niska';
+    }
+  }
+  if (manufacturer == null) {
+    manufacturer = ouiManufacturer(bssid);
+    if (manufacturer != null) {
+      manufacturerBasis =
+          'wskazówka z BSSID sieci WiFi (OUI radia), nie model';
+      manufacturerConfidence = 'niska';
+    }
+  }
+
+  return RouterIdentification(
+    manufacturer: manufacturer,
+    manufacturerConfidence: manufacturerConfidence,
+    manufacturerBasis: manufacturerBasis,
+    model: model,
+    modelConfidence: modelConfidence,
+    modelBasis: modelBasis,
+    spec: spec,
+    firmware: firmware,
   );
 }
 

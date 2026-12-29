@@ -12,6 +12,13 @@ workflows:
           flutter create --platforms=android,ios --project-name montersieci_wifi_tester --org pl.montersieci .
           base64 -D -i assets/icon-1024.png.base64.txt -o /tmp/icon-1024.png
           for pair in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do set -- $pair; sips -z $2 $2 /tmp/icon-1024.png --out android/app/src/main/res/mipmap-$1/ic_launcher.png; done
+          python3 tools/apply_splash.py
+          mkdir -p android/app/src/main/res/drawable-nodpi assets
+          sips -z 432 432 /tmp/icon-1024.png --out android/app/src/main/res/drawable-nodpi/splash_icon.png
+          sips -z 512 512 /tmp/icon-1024.png --out assets/splash-icon.png
+          sips -z 144 144 /tmp/icon-1024.png --out ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png
+          sips -z 288 288 /tmp/icon-1024.png --out ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png
+          sips -z 432 432 /tmp/icon-1024.png --out ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png
       - name: Get Flutter packages
         script: flutter pub get
       - name: Analyze
@@ -34,6 +41,14 @@ workflows:
       - name: Restore binary files
         script: |
           flutter create --platforms=android,ios --project-name montersieci_wifi_tester --org pl.montersieci .
+          base64 -D -i assets/icon-1024.png.base64.txt -o /tmp/icon-1024.png
+          python3 tools/apply_splash.py
+          mkdir -p android/app/src/main/res/drawable-nodpi assets
+          sips -z 432 432 /tmp/icon-1024.png --out android/app/src/main/res/drawable-nodpi/splash_icon.png
+          sips -z 512 512 /tmp/icon-1024.png --out assets/splash-icon.png
+          sips -z 144 144 /tmp/icon-1024.png --out ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png
+          sips -z 288 288 /tmp/icon-1024.png --out ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png
+          sips -z 432 432 /tmp/icon-1024.png --out ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png
       - name: Get Flutter packages
         script: flutter pub get
       - name: Analyze

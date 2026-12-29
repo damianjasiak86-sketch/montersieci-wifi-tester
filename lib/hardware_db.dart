@@ -13,6 +13,7 @@ class HardwareSpec {
     required this.defaultPanel,
     required this.manufacturerUrl,
     this.aliases = const [],
+    this.isFirmware = false,
   });
 
   final String manufacturer;
@@ -24,6 +25,10 @@ class HardwareSpec {
   final String defaultPanel;
   final String manufacturerUrl;
   final List<String> aliases;
+
+  /// true = wpis opisuje oprogramowanie (np. OpenWrt), nie model sprzętu.
+  /// Taki wpis nigdy nie jest dopasowywany jako model routera.
+  final bool isFirmware;
 
   String get displayName => '$manufacturer $model';
 }
@@ -328,6 +333,99 @@ const List<HardwareSpec> hardwareDb = [
     manufacturerUrl: 'https://ui.com/pl/',
     aliases: ['UniFi Gateway', 'USG', 'UXG', 'Cloud Gateway'],
   ),
+  // Popularny sprzęt często używany z OpenWrt (specyfikacja sprzętu;
+  // oprogramowanie może być OpenWrt zamiast oryginalnego producenta).
+  HardwareSpec(
+    manufacturer: 'TP-Link',
+    model: 'Archer C7',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, 2× USB',
+    poe: 'brak',
+    defaultPanel: '192.168.0.1 albo tplinkwifi.net (OpenWrt: 192.168.1.1)',
+    manufacturerUrl: 'https://www.tp-link.com/pl/',
+    aliases: ['Archer C7', 'C7 v2', 'C7 v5'],
+  ),
+  HardwareSpec(
+    manufacturer: 'TP-Link',
+    model: 'Archer A7',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, 2× USB',
+    poe: 'brak',
+    defaultPanel: '192.168.0.1 albo tplinkwifi.net (OpenWrt: 192.168.1.1)',
+    manufacturerUrl: 'https://www.tp-link.com/pl/',
+    aliases: ['Archer A7'],
+  ),
+  HardwareSpec(
+    manufacturer: 'GL.iNet',
+    model: 'GL-MT300N-V2 (Mango)',
+    wifiGeneration: 'WiFi 4',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s',
+    ports: '1× LAN 100 Mb/s, 1× WAN 100 Mb/s, USB',
+    poe: 'brak (zasilanie USB-C/micro USB zależnie od wersji)',
+    defaultPanel: '192.168.8.1 (OpenWrt/LuCI: 192.168.1.1)',
+    manufacturerUrl: 'https://www.gl-inet.com/',
+    aliases: ['GL-MT300N-V2', 'MT300N-V2', 'Mango'],
+  ),
+  HardwareSpec(
+    manufacturer: 'GL.iNet',
+    model: 'GL-AR750S (Slate)',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 433 Mb/s (AC750)',
+    ports: '2× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB, microSD',
+    poe: 'brak (zasilanie USB-C)',
+    defaultPanel: '192.168.8.1 (OpenWrt/LuCI: 192.168.1.1)',
+    manufacturerUrl: 'https://www.gl-inet.com/',
+    aliases: ['GL-AR750S', 'AR750S', 'Slate'],
+  ),
+  HardwareSpec(
+    manufacturer: 'Linksys',
+    model: 'WRT3200ACM',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 600 Mb/s + 5 GHz do 2600 Mb/s (AC3200)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, eSATA',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 (OpenWrt: 192.168.1.1)',
+    manufacturerUrl: 'https://www.linksys.com/pl/',
+    aliases: ['WRT3200ACM', 'WRT3200'],
+  ),
+  HardwareSpec(
+    manufacturer: 'Netgear',
+    model: 'Nighthawk R7800',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 800 Mb/s + 5 GHz do 1733 Mb/s (AC2600)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, 2× USB 3.0, eSATA',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo routerlogin.net (OpenWrt: 192.168.1.1)',
+    manufacturerUrl: 'https://www.netgear.com/pl/',
+    aliases: ['R7800', 'Nighthawk R7800'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AC68U',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 600 Mb/s + 5 GHz do 1300 Mb/s (AC1900)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, USB 2.0',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AC68U', 'AC68U'],
+  ),
+  // Oprogramowanie, nie model: OpenWrt zastępuje firmware producenta,
+  // więc panel LuCI sam z siebie nie podaje modelu sprzętu.
+  HardwareSpec(
+    manufacturer: 'OpenWrt',
+    model: 'OpenWrt (LuCI)',
+    wifiGeneration: 'zależna od sprzętu',
+    bandsAndSpeeds: 'zależne od sprzętu, na którym działa OpenWrt',
+    ports: 'zależne od sprzętu',
+    poe: 'brak danych',
+    defaultPanel: '192.168.1.1, panel LuCI /cgi-bin/luci',
+    manufacturerUrl: 'https://openwrt.org/',
+    aliases: ['OpenWrt', 'LuCI'],
+    isFirmware: true,
+  ),
 ];
 
 String _normalize(String s) =>
@@ -341,6 +439,7 @@ HardwareSpec? matchHardware(String? text) {
   HardwareSpec? best;
   var bestLength = 0;
   for (final spec in hardwareDb) {
+    if (spec.isFirmware) continue;
     final candidates = [spec.model, spec.displayName, ...spec.aliases];
     for (final candidate in candidates) {
       final needle = _normalize(candidate);
@@ -379,6 +478,8 @@ String? matchManufacturer(String? text) {
     'routeros': 'MikroTik',
     'd-link': 'D-Link',
     'linksys': 'Linksys',
+    'gl-inet': 'GL.iNet',
+    'glinet': 'GL.iNet',
     'funbox': 'Orange FunBox',
     'zyxel': 'Zyxel',
     'cudy': 'Cudy',
@@ -406,8 +507,9 @@ String? matchManufacturer(String? text) {
 /// Wyszukiwarka modeli w bazie (poprawka ręczna montera).
 List<HardwareSpec> searchHardware(String query) {
   final q = _normalize(query);
-  if (q.isEmpty) return hardwareDb;
-  return hardwareDb
+  final models = hardwareDb.where((s) => !s.isFirmware).toList();
+  if (q.isEmpty) return models;
+  return models
       .where(
         (s) =>
             _normalize(s.displayName).contains(q) ||

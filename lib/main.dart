@@ -47,6 +47,149 @@ class MonterSieciApp extends StatelessWidget {
   }
 }
 
+/// Ekran ładowania pokazywany od startu Fluttera do pierwszego odczytu sieci.
+/// Ten sam granat co natywny splash Androida/iOS, żeby przejście nie migało.
+/// Pasek ładowania rośnie do 90% podczas odczytu sieci i domyka się
+/// do 100%, gdy dane są gotowe, tuż przed przejściem na ekran Start.
+class SplashPage extends StatefulWidget {
+  const SplashPage({super.key, this.ready = false, this.onFinished});
+
+  /// true, gdy pierwszy odczyt sieci się zakończył.
+  final bool ready;
+  final VoidCallback? onFinished;
+
+  @override
+  State<SplashPage> createState() => _SplashPageState();
+}
+
+class _SplashPageState extends State<SplashPage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  bool _finishing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    );
+    // Do 90% w czasie odczytu sieci; reszta po sygnale gotowości.
+    _controller.animateTo(0.9, curve: Curves.easeOutCubic);
+    if (widget.ready) _finish();
+  }
+
+  @override
+  void didUpdateWidget(SplashPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.ready && !oldWidget.ready) _finish();
+  }
+
+  Future<void> _finish() async {
+    if (_finishing) return;
+    _finishing = true;
+    await _controller.animateTo(
+      1,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOut,
+    );
+    if (mounted) widget.onFinished?.call();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  String _stage(double value) {
+    if (value >= 1) return 'Gotowe';
+    if (value >= 0.75) return 'Sprawdzam bramę i DNS…';
+    if (value >= 0.45) return 'Odczytuję sieć WiFi…';
+    if (value >= 0.15) return 'Przygotowuję pomiar…';
+    return 'Ładowanie…';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF06122B),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 40),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(32),
+                child: const Image(
+                  image: AssetImage('assets/splash-icon.png'),
+                  width: 144,
+                  height: 144,
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'MonterSieci: WiFi Tester',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 36),
+              AnimatedBuilder(
+                animation: _controller,
+                builder: (context, _) {
+                  final value = _controller.value.clamp(0.0, 1.0);
+                  final percent = (value * 100).round();
+                  return Column(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: value,
+                          minHeight: 12,
+                          backgroundColor: const Color(0xFF1D3A6E),
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            green,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            _stage(value),
+                            style: const TextStyle(
+                              color: muted,
+                              fontSize: 15,
+                            ),
+                          ),
+                          Text(
+                            '$percent%',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -58,6 +201,8 @@ class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   CurrentNetwork? _network;
   bool _loading = true;
+  bool _initialLoading = true;
+  bool _splashFinished = false;
   ScanResult? _scanResult;
   final _service = NetworkService();
 
@@ -98,6 +243,7 @@ class _HomeShellState extends State<HomeShell> {
     setState(() {
       _network = net;
       _loading = false;
+      _initialLoading = false;
     });
     // Android potrafi przy pierwszym odczycie po starcie zwrócić brak RSSI
     // (wartość wartownicza -127), mimo że telefon jest podłączony do WiFi.
@@ -114,6 +260,14 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_splashFinished) {
+      return SplashPage(
+        ready: !_initialLoading,
+        onFinished: () {
+          if (mounted) setState(() => _splashFinished = true);
+        },
+      );
+    }
     final pages = [
       StartPage(
         network: _network,
@@ -1662,6 +1816,10 @@ class _HardwarePageState extends State<HardwarePage> {
   bool _checked = false;
   HardwareSpec? _manualSpec;
   String _manualQuery = '';
+  final _manualManufacturerCtrl = TextEditingController();
+  final _manualModelCtrl = TextEditingController();
+  String _manualManufacturer = '';
+  String _manualModelText = '';
 
   NetworkDevice? get _gatewayDevice {
     final devices = widget.scanResult?.devices ?? const <NetworkDevice>[];
@@ -1682,9 +1840,25 @@ class _HardwarePageState extends State<HardwarePage> {
 
   Future<void> _loadManual() async {
     final name = await LocalStore.get('hardware:manualModel');
-    if (name == null || !mounted) return;
-    final spec = matchHardware(name);
-    if (spec != null) setState(() => _manualSpec = spec);
+    final manufacturer = await LocalStore.get('hardware:manualManufacturer');
+    final modelText = await LocalStore.get('hardware:manualModelText');
+    if (!mounted) return;
+    setState(() {
+      if (name != null) _manualSpec = matchHardware(name);
+      _manualManufacturer = manufacturer ?? '';
+      _manualModelText = modelText ?? '';
+      _manualManufacturerCtrl.text = _manualManufacturer;
+      _manualModelCtrl.text = _manualModelText;
+    });
+  }
+
+  Future<void> _saveManualText() async {
+    setState(() {
+      _manualManufacturer = _manualManufacturerCtrl.text.trim();
+      _manualModelText = _manualModelCtrl.text.trim();
+    });
+    await LocalStore.set('hardware:manualManufacturer', _manualManufacturer);
+    await LocalStore.set('hardware:manualModelText', _manualModelText);
   }
 
   Future<void> _checkPanel() async {
@@ -1715,22 +1889,40 @@ class _HardwarePageState extends State<HardwarePage> {
       gatewayDevice?.friendlyName,
       gatewayDevice?.hostname,
     ].whereType<String>().join(' ');
-    final panelText =
-        '${_gatewayInfo?.allText ?? ''} ${gatewayDevice?.panelServer ?? ''}';
-    final detectedSpec = matchHardware(upnpText) ?? matchHardware(panelText);
-    final detectedManufacturer =
-        gatewayDevice?.manufacturer ??
-        matchManufacturer('$upnpText $panelText');
-    final spec = _manualSpec ?? detectedSpec;
-    final confidence = _manualSpec != null
-        ? 'wpisane ręcznie przez montera'
-        : detectedSpec != null && upnpText.isNotEmpty
-        ? 'wysoka: model z opisu UPnP bramy, dopasowany do bazy'
-        : detectedSpec != null
-        ? 'średnia: model/system z panelu WWW, certyfikatu albo banera SSH bramy'
-        : detectedManufacturer != null
-        ? 'niska: znany tylko producent, model niepewny'
-        : 'nie rozpoznano';
+    final ident = identifyRouter(
+      upnpManufacturer: gatewayDevice?.manufacturer,
+      upnpModel: gatewayDevice?.modelName,
+      friendlyName: gatewayDevice?.friendlyName,
+      hostname: gatewayDevice?.hostname,
+      panel: _panelInfo,
+      panelServer: gatewayDevice?.panelServer,
+      sshBanner: _gatewayInfo?.sshBanner,
+      macAddress: gatewayDevice?.macAddress,
+      bssid: net?.bssid,
+    );
+    final spec = _manualSpec ?? ident.spec;
+    final hasManualText =
+        _manualManufacturer.isNotEmpty || _manualModelText.isNotEmpty;
+    final manufacturer = _manualSpec?.manufacturer ??
+        (_manualManufacturer.isNotEmpty
+            ? _manualManufacturer
+            : ident.manufacturer);
+    final model = _manualSpec?.model ??
+        (_manualModelText.isNotEmpty ? _manualModelText : ident.model);
+    final firmware = ident.firmware;
+    final headline = spec?.displayName ??
+        (hasManualText
+            ? [
+                _manualManufacturer,
+                _manualModelText,
+              ].where((e) => e.isNotEmpty).join(' ')
+            : manufacturer != null && model != null
+            ? '$manufacturer $model'
+            : manufacturer != null
+            ? '$manufacturer (model nieznany)'
+            : firmware != null
+            ? '${firmware.displayName} (model nieznany)'
+            : 'jeszcze nie rozpoznano');
 
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -1759,19 +1951,62 @@ class _HardwarePageState extends State<HardwarePage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  spec?.displayName ??
-                      (detectedManufacturer != null
-                          ? '$detectedManufacturer (model nieznany)'
-                          : 'jeszcze nie rozpoznano'),
+                  headline,
                   style: const TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Poziom pewności: $confidence',
-                  style: const TextStyle(color: cyan, fontSize: 14),
+                const SizedBox(height: 10),
+                DataRow(
+                  label: 'Producent',
+                  value: manufacturer ?? 'nie wykryto',
+                  source: _manualSpec != null || _manualManufacturer.isNotEmpty
+                      ? DataSource.manual
+                      : manufacturer != null
+                      ? DataSource.detected
+                      : DataSource.noMeasurement,
+                  detail: _manualSpec != null ||
+                          _manualManufacturer.isNotEmpty
+                      ? 'wpisane ręcznie przez montera'
+                      : ident.manufacturerBasis == null
+                      ? null
+                      : 'pewność ${ident.manufacturerConfidence}: '
+                            '${ident.manufacturerBasis}',
+                ),
+                const Divider(height: 1, color: navyBorder),
+                DataRow(
+                  label: 'Model',
+                  value: model ??
+                      (firmware != null
+                          ? 'nie wykryto bez logowania do routera'
+                          : 'nie wykryto'),
+                  source: _manualSpec != null || _manualModelText.isNotEmpty
+                      ? DataSource.manual
+                      : model != null
+                      ? DataSource.detected
+                      : DataSource.noMeasurement,
+                  detail: _manualSpec != null || _manualModelText.isNotEmpty
+                      ? 'wpisane ręcznie przez montera (z tabliczki)'
+                      : ident.modelBasis == null
+                      ? (ident.isOpenWrt
+                            ? 'OpenWrt zastępuje oprogramowanie producenta, '
+                                  'a strona logowania LuCI nie podaje modelu '
+                                  'sprzętu. Model dopisz z tabliczki poniżej.'
+                            : null)
+                      : 'pewność ${ident.modelConfidence}: '
+                            '${ident.modelBasis}',
+                ),
+                const Divider(height: 1, color: navyBorder),
+                DataRow(
+                  label: 'Oprogramowanie',
+                  value: firmware?.displayName ?? 'nie wykryto',
+                  source: firmware != null
+                      ? DataSource.detected
+                      : DataSource.noMeasurement,
+                  detail: firmware == null
+                      ? null
+                      : 'pewność ${firmware.confidence}: ${firmware.basis}',
                 ),
                 const SizedBox(height: 10),
                 DataRow(
@@ -1882,6 +2117,11 @@ class _HardwarePageState extends State<HardwarePage> {
                     source: _manualSpec != null
                         ? DataSource.manual
                         : DataSource.detected,
+                    detail: ident.isOpenWrt
+                        ? 'specyfikacja dotyczy sprzętu; oprogramowanie '
+                              'to ${firmware!.displayName}, nie oryginalne '
+                              'oprogramowanie producenta'
+                        : null,
                   ),
                   const Divider(height: 1, color: navyBorder),
                   DataRow(
@@ -1946,6 +2186,44 @@ class _HardwarePageState extends State<HardwarePage> {
             hintText: 'Szukaj modelu, np. Archer, Deco, FRITZ, hAP',
             prefixIcon: const Icon(Icons.search),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        ),
+        const SizedBox(height: 14),
+        const Text(
+          'Albo wpisz z tabliczki routera',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Przy OpenWrt model często da się ustalić tylko z tabliczki. '
+          'Wpis zapisuje się na telefonie jako dane ręczne.',
+          style: TextStyle(color: muted, fontSize: 14),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _manualManufacturerCtrl,
+          decoration: InputDecoration(
+            labelText: 'Producent z tabliczki',
+            hintText: 'np. TP-Link',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _manualModelCtrl,
+          decoration: InputDecoration(
+            labelText: 'Model z tabliczki',
+            hintText: 'np. Archer C7 v5',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: _saveManualText,
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('Zapisz producenta i model z tabliczki'),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
           ),
         ),
         const SizedBox(height: 8),

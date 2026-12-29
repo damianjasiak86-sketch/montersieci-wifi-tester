@@ -200,7 +200,8 @@ void main() {
     });
     test('wyszukiwarka modeli', () {
       expect(searchHardware('deco').length, greaterThanOrEqualTo(2));
-      expect(searchHardware('').length, hardwareDb.length);
+      expect(searchHardware('').length,
+          hardwareDb.where((e) => !e.isFirmware).length);
     });
   });
 
@@ -300,6 +301,68 @@ void main() {
       final parsed = parseWsdResponse(xml)!;
       expect(parsed.isCamera, isTrue);
       expect(parsed.xaddrs, contains('192.168.1.60'));
+    });
+  });
+  group('OpenWrt LuCI: firmware osobno od modelu', () {
+    const luciLogin = '<html><head><title>OpenWrt - LuCI</title>'
+        '<link rel="stylesheet" href="/luci-static/bootstrap/cascade.css">'
+        '</head><body><form action="/cgi-bin/luci/" method="post">'
+        'Authorization Required</form>'
+        '<footer>Powered by LuCI openwrt-23.05 branch '
+        '(git-24.086.45142-09d5a38) / OpenWrt 23.05.5</footer>'
+        '</body></html>';
+
+    test('wykrywa OpenWrt LuCI i wersje ze strony logowania', () {
+      final fw = detectFirmware(luciLogin)!;
+      expect(fw.name, 'OpenWrt LuCI');
+      expect(fw.version, '23.05.5');
+      expect(fw.confidence, 'wysoka');
+    });
+
+    test('LuCI bez modelu: firmware znany, model nie zgadywany', () {
+      final id = identifyRouter(
+        panel: const PanelInfo(
+          title: 'OpenWrt - LuCI',
+          server: 'uhttpd',
+          bodyText: luciLogin,
+          path: '/cgi-bin/luci/',
+        ),
+        sshBanner: 'SSH-2.0-dropbear',
+      );
+      expect(id.isOpenWrt, isTrue);
+      expect(id.model, isNull);
+      expect(id.spec, isNull);
+    });
+
+    test('model z UPnP przy OpenWrt daje specyfikacje sprzetu', () {
+      final id = identifyRouter(
+        upnpManufacturer: 'TP-Link',
+        upnpModel: 'Archer C7',
+        panel: const PanelInfo(title: 'OpenWrt - LuCI', bodyText: luciLogin),
+      );
+      expect(id.isOpenWrt, isTrue);
+      expect(id.manufacturer, 'TP-Link');
+      expect(id.model, 'Archer C7');
+      expect(id.modelConfidence, 'wysoka');
+      expect(id.spec?.wifiGeneration, 'WiFi 5');
+    });
+
+    test('OpenWrt w bazie to firmware, nie model', () {
+      expect(matchHardware('OpenWrt LuCI'), isNull);
+      expect(searchHardware('openwrt'), isEmpty);
+      expect(hardwareDb.any((e) => e.isFirmware), isTrue);
+    });
+
+    test('OUI z MAC/BSSID daje tylko wskazowke producenta', () {
+      expect(ouiManufacturer('50:C7:BF:11:22:33'), 'TP-Link');
+      expect(ouiManufacturer('00:11:22:33:44:55'), isNull);
+      final id = identifyRouter(
+        panel: const PanelInfo(title: 'OpenWrt - LuCI', bodyText: luciLogin),
+        bssid: '50:c7:bf:aa:bb:cc',
+      );
+      expect(id.manufacturer, 'TP-Link');
+      expect(id.manufacturerConfidence, 'niska');
+      expect(id.model, isNull);
     });
   });
 }
