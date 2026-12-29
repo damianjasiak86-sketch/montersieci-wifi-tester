@@ -42,7 +42,6 @@ w("android/app/src/main/res/values-v31/styles.xml",'''<?xml version="1.0" encodi
         <item name="android:windowSplashScreenBackground">@color/splash_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@color/splash_background</item>
-        <item name="android:postSplashScreenTheme">@style/NormalTheme</item>
         <item name="android:statusBarColor">@color/splash_background</item>
         <item name="android:navigationBarColor">@color/splash_background</item>
     </style>
