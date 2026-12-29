@@ -60,6 +60,8 @@ void main() {
     // Adres IP z maską w jednej linii, DNS każdy w osobnej linii.
     expect(find.text('192.168.1.123/24'), findsOneWidget);
     expect(find.text('8.8.8.8'), findsOneWidget);
+    // Pozwól dokończyć automatyczne rozpoznanie bramy (timery SSH/panelu).
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('splash: ikona bez zmian, pasek widoczny co najmniej 1,5 s', (
