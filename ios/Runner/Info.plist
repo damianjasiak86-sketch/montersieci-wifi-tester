@@ -66,6 +66,10 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>MonterSieci robi zdjęcie tabliczki znamionowej urządzenia, żeby rozpoznać model sprzętu. Zdjęcie jest przetwarzane na telefonie.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>MonterSieci wybiera zdjęcie tabliczki znamionowej z galerii, żeby rozpoznać model sprzętu. Zdjęcie jest przetwarzane na telefonie.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>MonterSieci odczytuje nazwę sieci WiFi klienta (SSID). iOS wymaga do tego zgody na lokalizację; aplikacja nie śledzi położenia.</string>
 	<key>NSLocalNetworkUsageDescription</key>

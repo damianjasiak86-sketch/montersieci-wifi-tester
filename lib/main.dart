@@ -1,5 +1,7 @@
 import 'dart:io' show Platform;
 
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'devices.dart';
@@ -1905,6 +1907,8 @@ class _HardwarePageState extends State<HardwarePage> {
   String _manualModelText = '';
   RouterLoginResult? _loginResult;
   bool _loggingIn = false;
+  bool _ocrBusy = false;
+  String? _nameplateSource;
 
   NetworkDevice? get _gatewayDevice {
     final devices = widget.scanResult?.devices ?? const <NetworkDevice>[];
@@ -2072,6 +2076,133 @@ class _HardwarePageState extends State<HardwarePage> {
         ),
         duration: const Duration(seconds: 6),
       ),
+    );
+  }
+
+  Future<void> _nameplatePhoto(ImageSource source) async {
+    if (_ocrBusy) return;
+    setState(() => _ocrBusy = true);
+    String? error;
+    String ocrText = '';
+    String? photoPath;
+    try {
+      final picked = await ImagePicker().pickImage(source: source);
+      if (picked == null) {
+        if (mounted) setState(() => _ocrBusy = false);
+        return;
+      }
+      photoPath = picked.path;
+      // OCR na telefonie (ML Kit), zdjęcie nie jest wysyłane do chmury.
+      final recognizer = TextRecognizer(
+        script: TextRecognitionScript.latin,
+      );
+      try {
+        final result = await recognizer.processImage(
+          InputImage.fromFilePath(picked.path),
+        );
+        ocrText = result.text.trim();
+      } finally {
+        await recognizer.close();
+      }
+    } catch (e) {
+      error = 'Nie udało się użyć aparatu/galerii albo odczytać zdjęcia. '
+          'Sprawdź zgodę na aparat w ustawieniach telefonu. '
+          'Aplikacja działa dalej bez zdjęcia tabliczki.';
+    }
+    if (!mounted) return;
+    setState(() => _ocrBusy = false);
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), duration: const Duration(seconds: 6)),
+      );
+      return;
+    }
+    if (photoPath != null) {
+      await LocalStore.set('hardware:nameplatePhoto', photoPath);
+    }
+    final candidates = ocrCandidates(ocrText);
+    if (!mounted) return;
+    final chosen = await showModalBottomSheet<HardwareSpec>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Tabliczka znamionowa',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Tekst odczytany ze zdjęcia (OCR na telefonie):',
+                  style: TextStyle(color: muted, fontSize: 13),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: navyCard,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: navyBorder),
+                  ),
+                  child: Text(
+                    ocrText.isEmpty ? 'Nie odczytano tekstu.' : ocrText,
+                    style: const TextStyle(fontSize: 14, height: 1.35),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                if (candidates.isEmpty)
+                  const Text(
+                    'Nie dopasowano modelu do bazy sprzętu. Wybierz model '
+                    'ręcznie z wyszukiwarki poniżej albo wpisz go z tabliczki.',
+                    style: TextStyle(fontSize: 15, height: 1.35),
+                  )
+                else ...[
+                  const Text(
+                    'Dopasowane modele — dotknij, aby zatwierdzić:',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final c in candidates)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.router_outlined, color: cyan),
+                      title: Text(c.spec.displayName),
+                      subtitle: Text('pewność ${c.confidence}: ${c.basis}'),
+                      trailing: const Icon(Icons.check_circle_outline),
+                      onTap: () => Navigator.pop(context, c.spec),
+                    ),
+                ],
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Anuluj / poprawię ręcznie'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await _chooseManual(chosen);
+    await LocalStore.set(
+      'hardware:modelSource',
+      'rozpoznane ze zdjęcia tabliczki, zatwierdzone przez montera',
+    );
+    if (!mounted) return;
+    setState(
+      () => _nameplateSource =
+          'rozpoznane ze zdjęcia tabliczki, zatwierdzone przez montera',
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Zatwierdzono model: ${chosen.displayName}')),
     );
   }
 
@@ -2331,6 +2462,48 @@ class _HardwarePageState extends State<HardwarePage> {
         const Text(
           'Opcjonalne. Tylko odczyt sprzętu, hasło nie jest zapisywane.',
           style: TextStyle(color: muted, fontSize: 13),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _ocrBusy
+                    ? null
+                    : () => _nameplatePhoto(ImageSource.camera),
+                icon: _ocrBusy
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.photo_camera_outlined),
+                label: const Text('Zrób zdjęcie tabliczki znamionowej'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _ocrBusy
+                    ? null
+                    : () => _nameplatePhoto(ImageSource.gallery),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('Wybierz zdjęcie z galerii'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          _nameplateSource ??
+              'OCR działa na telefonie, zdjęcie nie jest wysyłane do chmury.',
+          style: const TextStyle(color: muted, fontSize: 13),
         ),
         if (widget.scanResult == null) ...[
           const SizedBox(height: 10),

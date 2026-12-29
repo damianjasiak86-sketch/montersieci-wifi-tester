@@ -517,3 +517,84 @@ List<HardwareSpec> searchHardware(String query) {
       )
       .toList();
 }
+
+/// Kandydat modelu z tekstu OCR tabliczki znamionowej.
+class OcrCandidate {
+  const OcrCandidate(this.spec, this.confidence, this.basis);
+  final HardwareSpec spec;
+
+  /// wysoka / średnia
+  final String confidence;
+  final String basis;
+}
+
+int _levenshtein(String a, String b) {
+  var prev = List<int>.generate(b.length + 1, (i) => i);
+  for (var i = 1; i <= a.length; i++) {
+    final cur = [i];
+    for (var j = 1; j <= b.length; j++) {
+      final cost = a[i - 1] == b[j - 1] ? 0 : 1;
+      cur.add(
+        [prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost]
+            .reduce((x, y) => x < y ? x : y),
+      );
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/// Dopasowuje tekst OCR tabliczki do bazy modeli. Najpierw dokładne
+/// dopasowanie nazwy/aliasu w znormalizowanym tekście, potem fuzzy:
+/// tokeny modelu podobne do słów z tabliczki (błędy OCR, np. 0/O, 1/I).
+/// Bez dopasowania zwraca pustą listę; modelu nie zgadujemy.
+List<OcrCandidate> ocrCandidates(String text) {
+  final haystack = _normalize(text);
+  if (haystack.isEmpty) return const [];
+  final words = text
+      .toLowerCase()
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((w) => w.length >= 3)
+      .toList();
+  final scored = <(int, OcrCandidate)>[];
+  for (final spec in hardwareDb) {
+    if (spec.isFirmware) continue;
+    var best = 0;
+    var basis = '';
+    for (final candidate in [spec.displayName, spec.model, ...spec.aliases]) {
+      final needle = _normalize(candidate);
+      if (needle.length >= 4 && haystack.contains(needle)) {
+        final score = 100 + needle.length;
+        if (score > best) {
+          best = score;
+          basis = 'nazwa modelu odczytana z tabliczki';
+        }
+      }
+    }
+    if (best == 0) {
+      // Fuzzy: wszystkie znaczące tokeny modelu muszą mieć bliskie słowo.
+      final tokens = spec.model
+          .toLowerCase()
+          .split(RegExp(r'[^a-z0-9]+'))
+          .where((t) => t.length >= 3)
+          .toList();
+      if (tokens.isNotEmpty &&
+          tokens.every(
+            (t) => words.any(
+              (w) => w == t || (t.length >= 4 && _levenshtein(w, t) <= 1),
+            ),
+          )) {
+        best = 50 + tokens.join().length;
+        basis = 'model podobny do tekstu z tabliczki (możliwe błędy OCR)';
+      }
+    }
+    if (best > 0) {
+      scored.add((
+        best,
+        OcrCandidate(spec, best >= 100 ? 'wysoka' : 'średnia', basis),
+      ));
+    }
+  }
+  scored.sort((a, b) => b.$1.compareTo(a.$1));
+  return scored.take(5).map((e) => e.$2).toList();
+}

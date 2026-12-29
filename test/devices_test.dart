@@ -397,4 +397,26 @@ void main() {
       expect(r?.firmware, 'OpenWrt 23.05.5');
     });
   });
+
+  group('OCR tabliczki: dopasowanie do bazy modeli', () {
+    test('Archer C7 z tabliczki', () {
+      final c = ocrCandidates(
+        'TP-Link Wireless Router Model: Archer C7 Ver:5.0 '
+        'S/N 22340A1 MAC: AA-BB-CC',
+      );
+      expect(c, isNotEmpty);
+      expect(c.first.spec.displayName, contains('Archer C7'));
+      expect(c.first.confidence, 'wysoka');
+    });
+
+    test('FRITZ Box z bledem OCR', () {
+      final c = ocrCandidates('AVM FRITZ!Box 7590 AX Art.-Nr. 20002844');
+      expect(c, isNotEmpty);
+      expect(c.first.spec.model, contains('7590'));
+    });
+
+    test('brak dopasowania nie zgaduje modelu', () {
+      expect(ocrCandidates('Zasilacz 12V 1.5A Made in China'), isEmpty);
+    });
+  });
 }
