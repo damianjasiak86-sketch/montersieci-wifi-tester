@@ -10,7 +10,10 @@ import 'devices.dart';
 import 'hardware_db.dart';
 import 'network_info.dart';
 import 'online_spec.dart';
+import 'router_identity.dart';
+
 import 'package:url_launcher/url_launcher.dart';
+
 import 'score.dart';
 
 const navy = Color(0xFF081A3D);
@@ -84,7 +87,8 @@ class _SplashPageState extends State<SplashPage> {
   bool _started = false;
 
   static const _tick = Duration(milliseconds: 70);
-  static const _step = 2; // 0->90% w 45 tickach, ok. 3,2 s przy płynnych klatkach
+  static const _step =
+      2; // 0->90% w 45 tickach, ok. 3,2 s przy płynnych klatkach
 
   @override
   void initState() {
@@ -252,10 +256,16 @@ class _HomeShellState extends State<HomeShell> {
     setState(() => _loading = true);
     final net = await _service.fetch();
     if (!mounted) return;
+    // Zmiana sieci/routera unieważnia wynik skanu z poprzedniej sieci:
+    // ten sam adres bramy u innego klienta to inny router.
+    final identityChanged =
+        routerIdentityOf(_network).fingerprint !=
+        routerIdentityOf(net).fingerprint;
     setState(() {
       _network = net;
       _loading = false;
       _initialLoading = false;
+      if (identityChanged) _scanResult = null;
     });
     // Android potrafi przy pierwszym odczycie po starcie zwrócić brak RSSI
     // (wartość wartownicza -127), mimo że telefon jest podłączony do WiFi.
@@ -361,7 +371,13 @@ class _HomeShellState extends State<HomeShell> {
       bottomNavigationBar: NavigationBar(
         backgroundColor: navy,
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        onDestinationSelected: (i) {
+          setState(() => _tab = i);
+          // Monter przełącza się między routerami przy otwartej aplikacji.
+          // Wejście na Urządzenia/Sprzęt odczytuje sieć od nowa, żeby
+          // rozpoznanie dotyczyło bieżącego routera, a nie poprzedniego.
+          if (i == 2 || i == 3) _refresh();
+        },
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
@@ -385,6 +401,14 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 }
+
+/// Tożsamość bieżącej sieci do wiązania rozpoznania routera i skanu.
+RouterNetworkIdentity routerIdentityOf(CurrentNetwork? net) =>
+    RouterNetworkIdentity.fromNetwork(
+      ssid: net?.ssid,
+      bssid: net?.bssid,
+      gateway: net?.gateway,
+    );
 
 Widget sourceChip(DataSource source) =>
     Text(source.label, style: const TextStyle(color: cyan, fontSize: 11));
@@ -1326,6 +1350,7 @@ class _DevicesPageState extends State<DevicesPage> {
       phoneIp: net?.ipAddress,
       prefixLength: net?.prefixLength,
       gatewayIp: net?.gateway,
+      networkFingerprint: routerIdentityOf(net).fingerprint,
       onProgress: (progress) {
         if (mounted) setState(() => _progress = progress);
       },
@@ -1335,8 +1360,20 @@ class _DevicesPageState extends State<DevicesPage> {
     widget.onScanResult(result);
   }
 
+  /// Skan tylko z bieżącej sieci; wynik z poprzedniego routera chowamy.
+  ScanResult? get _currentScan {
+    final scan = widget.scanResult;
+    if (scan == null) return null;
+    if (scan.networkFingerprint != null &&
+        scan.networkFingerprint !=
+            routerIdentityOf(widget.network).fingerprint) {
+      return null;
+    }
+    return scan;
+  }
+
   List<NetworkDevice> get _filtered {
-    final devices = widget.scanResult?.devices ?? const <NetworkDevice>[];
+    final devices = _currentScan?.devices ?? const <NetworkDevice>[];
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return devices;
     return devices.where((d) {
@@ -1351,7 +1388,7 @@ class _DevicesPageState extends State<DevicesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final result = widget.scanResult;
+    final result = _currentScan;
     final devices = _filtered;
     return RefreshIndicator(
       onRefresh: _scan,
@@ -1893,16 +1930,44 @@ class _HardwarePageState extends State<HardwarePage> {
   String _manualManufacturer = '';
   String _manualModelText = '';
   RouterLoginResult? _loginResult;
+  String? _loginError;
   bool _loggingIn = false;
+
+  /// Odcisk sieci, dla której trzymamy bieżący stan rozpoznania.
+  /// Zmiana odcisku (inny router) kasuje cały stan i ładuje zapis
+  /// przypisany do nowej sieci — nigdy model z poprzedniego routera.
+  String? _identityFingerprint;
+  String? _gatewayMac;
+  String? _savedSource;
+  RouterNetworkIdentity? _savedIdentity;
+
+  /// Po rozpoczęciu logowania zapisany model nie wraca jako „wynik”:
+  /// przy błędzie logowania albo nieznanym modelu pokazujemy to wprost.
+  bool _hideSavedRouter = false;
+  int _panelGeneration = 0;
+  int _loginGeneration = 0;
+  int _loadGeneration = 0;
   OnlineSpec? _onlineSpec;
   bool _onlineBusy = false;
   String? _onlineForKey;
   bool _ocrBusy = false;
   String? _nameplateSource;
 
+  /// Tożsamość bieżącej sieci z MAC bramy, gdy znany (skan/ARP).
+  RouterNetworkIdentity get _identity =>
+      routerIdentityOf(widget.network)
+          .withGatewayMac(_gatewayMac ?? _gatewayDevice?.macAddress);
+
   NetworkDevice? get _gatewayDevice {
-    final devices = widget.scanResult?.devices ?? const <NetworkDevice>[];
-    for (final d in devices) {
+    final scan = widget.scanResult;
+    // Skan z innej sieci (poprzedni router) nie zasila rozpoznania.
+    if (scan == null) return null;
+    if (scan.networkFingerprint != null &&
+        scan.networkFingerprint !=
+            routerIdentityOf(widget.network).fingerprint) {
+      return null;
+    }
+    for (final d in scan.devices) {
       if (d.isGateway) return d;
     }
     return null;
@@ -1911,7 +1976,8 @@ class _HardwarePageState extends State<HardwarePage> {
   @override
   void initState() {
     super.initState();
-    _loadManual();
+    _identityFingerprint = routerIdentityOf(widget.network).fingerprint;
+    _loadSavedRouter();
     // Rozpoznanie bramy od razu po wejściu na ekran, bez dodatkowego
     // dotknięcia: panel WWW (z przekierowaniami) + baner SSH.
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkPanel());
@@ -1920,26 +1986,128 @@ class _HardwarePageState extends State<HardwarePage> {
   @override
   void didUpdateWidget(HardwarePage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final identity = routerIdentityOf(widget.network);
+    if (identity.fingerprint != _identityFingerprint) {
+      // Inna sieć/router niż poprzednio (np. wieczorny test na innym
+      // routerze o tym samym adresie bramy): kasujemy rozpoznanie,
+      // wynik logowania i zapis ręczny z poprzedniej sieci, ładujemy
+      // zapis przypisany do nowej sieci i rozpoznajemy od nowa.
+      _identityFingerprint = identity.fingerprint;
+      _panelGeneration++;
+      _loginGeneration++;
+      setState(() {
+        _gatewayInfo = null;
+        _checking = false;
+        _checked = false;
+        _checkedGateway = null;
+        _gatewayMac = null;
+        _manualSpec = null;
+        _manualManufacturer = '';
+        _manualModelText = '';
+        _manualManufacturerCtrl.text = '';
+        _manualModelCtrl.text = '';
+        _loginResult = null;
+        _loginError = null;
+        _loggingIn = false;
+        _hideSavedRouter = false;
+        _savedSource = null;
+        _savedIdentity = null;
+        _nameplateSource = null;
+        _onlineSpec = null;
+        _onlineForKey = null;
+      });
+      _loadSavedRouter();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkPanel());
+      return;
+    }
     // Ekran Sprzęt powstaje razem z aplikacją (IndexedStack), zwykle zanim
-    // odczyt sieci poda adres bramy. Gdy brama się pojawi albo zmieni,
-    // rozpoznaj panel automatycznie, także bez skanu urządzeń.
+    // odczyt sieci poda adres bramy. Gdy brama się pojawi, rozpoznaj panel
+    // automatycznie, także bez skanu urządzeń.
     final gateway = widget.network?.gateway;
     if (gateway != null && gateway != _checkedGateway && !_checking) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkPanel());
     }
+    // MAC bramy ze skanu bieżącej sieci: jeśli przeczy zapisanemu
+    // rozpoznaniu, zapis dotyczył innego routera o tym samym SSID/bramie.
+    final scanMac = normalizeMacAddress(_gatewayDevice?.macAddress);
+    if (scanMac != null && scanMac != _gatewayMac) {
+      _gatewayMac = scanMac;
+      _dropSavedIfConflicts();
+    }
   }
 
-  Future<void> _loadManual() async {
-    final name = await LocalStore.get('hardware:manualModel');
-    final manufacturer = await LocalStore.get('hardware:manualManufacturer');
-    final modelText = await LocalStore.get('hardware:manualModelText');
-    if (!mounted) return;
+  /// Ładuje zapisane rozpoznanie wyłącznie dla bieżącej sieci.
+  /// Stary globalny zapis (hardware:manual*) sprzed tej poprawki nie był
+  /// wiązany z siecią, więc go ignorujemy i kasujemy — to on pokazywał
+  /// router z porannych testów na wieczornym routerze.
+  Future<void> _loadSavedRouter() async {
+    final identity = _identity;
+    final generation = ++_loadGeneration;
+    await LocalStore.set('hardware:manualModel', '');
+    await LocalStore.set('hardware:manualManufacturer', '');
+    await LocalStore.set('hardware:manualModelText', '');
+    await LocalStore.set('hardware:modelSource', '');
+    if (!identity.hasIdentity) return;
+    for (final key in identity.storageKeys) {
+      final raw = await LocalStore.get(key);
+      if (!mounted || generation != _loadGeneration) return;
+      if (raw == null || raw.isEmpty) continue;
+      try {
+        final record = jsonDecode(raw) as Map<String, dynamic>;
+        final savedIdentity = RouterNetworkIdentity.fromJson(
+          (record['identity'] as Map?) ?? const {},
+        );
+        if (identity.conflictsWith(savedIdentity)) continue;
+        setState(() {
+          _manualSpec = matchHardware(record['manualModel'] as String? ?? '');
+          _manualManufacturer = record['manufacturer'] as String? ?? '';
+          _manualModelText = record['model'] as String? ?? '';
+          _manualManufacturerCtrl.text = _manualManufacturer;
+          _manualModelCtrl.text = _manualModelText;
+          _savedSource = record['source'] as String?;
+          _savedIdentity = savedIdentity;
+        });
+        return;
+      } catch (_) {
+        continue;
+      }
+    }
+  }
+
+  /// Zapisuje rozpoznanie pod tożsamością bieżącej sieci (bez hasła).
+  Future<void> _saveRouterRecord({required String source}) async {
+    final identity = _identity;
+    final key = identity.primaryStorageKey;
+    if (key == null) return;
+    _savedSource = source;
+    _savedIdentity = identity;
+    await LocalStore.set(
+      key,
+      jsonEncode({
+        'manufacturer': _manualManufacturer,
+        'model': _manualModelText,
+        'manualModel': _manualSpec?.displayName ?? '',
+        'source': source,
+        'identity': identity.toJson(),
+      }),
+    );
+  }
+
+  /// Zapisane rozpoznanie o tożsamości sprzecznej z bieżącą (np. inny
+  /// MAC bramy przy tym samym SSID i adresie) znika z ekranu.
+  void _dropSavedIfConflicts() {
+    final saved = _savedIdentity;
+    if (saved == null || !_identity.conflictsWith(saved)) return;
     setState(() {
-      if (name != null) _manualSpec = matchHardware(name);
-      _manualManufacturer = manufacturer ?? '';
-      _manualModelText = modelText ?? '';
-      _manualManufacturerCtrl.text = _manualManufacturer;
-      _manualModelCtrl.text = _manualModelText;
+      _manualSpec = null;
+      _manualManufacturer = '';
+      _manualModelText = '';
+      _manualManufacturerCtrl.text = '';
+      _manualModelCtrl.text = '';
+      _savedSource = null;
+      _savedIdentity = null;
+      _onlineSpec = null;
+      _onlineForKey = null;
     });
   }
 
@@ -1947,23 +2115,47 @@ class _HardwarePageState extends State<HardwarePage> {
     setState(() {
       _manualManufacturer = _manualManufacturerCtrl.text.trim();
       _manualModelText = _manualModelCtrl.text.trim();
+      _hideSavedRouter = false;
+      _loginError = null;
     });
-    await LocalStore.set('hardware:manualManufacturer', _manualManufacturer);
-    await LocalStore.set('hardware:manualModelText', _manualModelText);
+    await _saveRouterRecord(source: 'wpisane ręcznie przez montera');
   }
 
   Future<void> _checkPanel() async {
     final gateway = widget.network?.gateway;
-    if (gateway == null || _checking) return;
+    if (gateway == null) return;
+    final identity = routerIdentityOf(widget.network);
+    if (_checking && _checkedGateway == gateway) return;
+    final generation = ++_panelGeneration;
     _checkedGateway = gateway;
     setState(() => _checking = true);
-    final info = await fetchGatewayInfo(gateway);
+    final results = await Future.wait<Object?>([
+      fetchGatewayInfo(gateway),
+      LocalStore.readArpTable(),
+    ]);
     if (!mounted) return;
+    // Sieć zmieniła się w trakcie sprawdzania: wynik dotyczy poprzedniego
+    // routera, odrzucamy go i sprawdzamy bieżący.
+    if (generation != _panelGeneration ||
+        identity.fingerprint != routerIdentityOf(widget.network).fingerprint) {
+      if (generation == _panelGeneration) {
+        setState(() => _checking = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _checkPanel());
+      }
+      return;
+    }
+    final arpMac = gatewayMacFromArp(
+      results[1] as List<Map<dynamic, dynamic>>,
+      gateway,
+    );
     setState(() {
-      _gatewayInfo = info;
+      _gatewayInfo = results[0] as GatewayInfo;
       _checking = false;
       _checked = true;
+      if (arpMac != null) _gatewayMac = arpMac;
     });
+    // Poznany MAC bramy waliduje zapis: inny MAC = inny router.
+    if (arpMac != null) _dropSavedIfConflicts();
   }
 
   Future<void> _loginDialog() async {
@@ -2035,38 +2227,93 @@ class _HardwarePageState extends State<HardwarePage> {
     final password = passCtrl.text;
     passCtrl.clear();
     if (confirmed != true || !mounted) return;
-    setState(() => _loggingIn = true);
+    final identity = _identity;
+    final generation = ++_loginGeneration;
+    // Zawsze czytaj bieżący router od nowa: poprzedni wynik logowania
+    // i zapisany model znikają z ekranu na czas logowania i nie wracają
+    // jako wynik, gdy logowanie się nie powiedzie albo model będzie
+    // nieznany.
+    setState(() {
+      _loggingIn = true;
+      _loginResult = null;
+      _loginError = null;
+      _hideSavedRouter = true;
+      _onlineSpec = null;
+      _onlineForKey = null;
+    });
     final result = await loginToRouter(
       gateway: gateway,
       username: username,
       password: password,
     );
     if (!mounted) return;
-    setState(() {
-      _loggingIn = false;
-      if (result.ok) _loginResult = result;
-    });
+    // Sieć zmieniła się w trakcie logowania albo wpisany adres nie jest
+    // bramą bieżącej sieci: wynik nie opisuje bieżącego routera.
+    final stale =
+        generation != _loginGeneration ||
+        identity.fingerprint != routerIdentityOf(widget.network).fingerprint;
+    final otherGateway =
+        widget.network?.gateway != null && gateway != widget.network!.gateway;
+    if (stale || otherGateway) {
+      setState(() {
+        _loggingIn = false;
+        _loginError = otherGateway
+            ? 'Zalogowano pod adres $gateway, który nie jest bramą '
+                  'bieżącej sieci (${widget.network!.gateway}), więc '
+                  'wyniku nie pokazuję jako bieżącego routera.'
+            : 'Sieć zmieniła się w trakcie logowania. '
+                  'Zaloguj się ponownie do bieżącego routera.';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_loginError!),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+      return;
+    }
     if (result.ok) {
-      // Wynik rozpoznania bez hasła zostaje lokalnie jak ręczna poprawka.
-      if (result.manufacturer != null) {
-        await LocalStore.set(
-          'hardware:manualManufacturer',
-          result.manufacturer!,
+      setState(() {
+        _loggingIn = false;
+        _loginResult = result;
+        _loginError = result.model == null
+            ? 'Zalogowano do bieżącego routera, ale model sprzętu '
+                  'pozostał nieznany. Nie pokazuję modelu z wcześniejszego '
+                  'rozpoznania.'
+            : null;
+        // Wynik z bieżącego routera nadpisuje zapis dla tej sieci,
+        // także pustym modelem, żeby stary model nie wrócił po restarcie.
+        _manualManufacturer = result.manufacturer ?? '';
+        _manualModelText = result.model ?? '';
+        _manualManufacturerCtrl.text = _manualManufacturer;
+        _manualModelCtrl.text = _manualModelText;
+        _manualSpec = matchHardware(
+          '${result.manufacturer ?? ''} ${result.model ?? ''} '
+          '${result.boardName ?? ''}',
         );
-      }
-      if (result.model != null) {
-        await LocalStore.set('hardware:manualModelText', result.model!);
-      }
+      });
+      await _saveRouterRecord(
+        source: 'odczytane po zalogowaniu do routera, tylko odczyt',
+      );
+    } else {
+      setState(() {
+        _loggingIn = false;
+        _loginResult = null;
+        _loginError =
+            result.error ?? 'Nie udało się odczytać sprzętu z routera.';
+      });
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           result.ok
-              ? 'Odczytano sprzęt: '
-                        '${result.manufacturer ?? ''} ${result.model ?? ''}'
-                    .trim()
-              : result.error ?? 'Nie udało się odczytać sprzętu.',
+              ? (result.model == null
+                    ? 'Zalogowano, ale model routera pozostał nieznany.'
+                    : 'Odczytano sprzęt: '
+                              '${result.manufacturer ?? ''} ${result.model ?? ''}'
+                          .trim())
+              : _loginError!,
         ),
         duration: const Duration(seconds: 6),
       ),
@@ -2184,10 +2431,9 @@ class _HardwarePageState extends State<HardwarePage> {
       ),
     );
     if (chosen == null || !mounted) return;
-    await _chooseManual(chosen);
-    await LocalStore.set(
-      'hardware:modelSource',
-      'rozpoznane ze zdjęcia tabliczki, zatwierdzone przez montera',
+    await _chooseManual(
+      chosen,
+      source: 'rozpoznane ze zdjęcia tabliczki, zatwierdzone przez montera',
     );
     if (!mounted) return;
     setState(
@@ -2199,9 +2445,18 @@ class _HardwarePageState extends State<HardwarePage> {
     );
   }
 
-  Future<void> _chooseManual(HardwareSpec? spec) async {
-    setState(() => _manualSpec = spec);
-    await LocalStore.set('hardware:manualModel', spec?.displayName ?? '');
+  Future<void> _chooseManual(
+    HardwareSpec? spec, {
+    String source = 'wybrane ręcznie przez montera',
+  }) async {
+    setState(() {
+      _manualSpec = spec;
+      _hideSavedRouter = false;
+      _loginError = null;
+      _onlineSpec = null;
+      _onlineForKey = null;
+    });
+    await _saveRouterRecord(source: source);
   }
 
   Future<void> _loadOnlineCache(String manufacturer, String model) async {
@@ -2209,11 +2464,11 @@ class _HardwarePageState extends State<HardwarePage> {
     if (_onlineForKey == key) return;
     _onlineForKey = key;
     final raw = await LocalStore.get(key);
-    if (!mounted || raw == null || raw.isEmpty) return;
+    if (!mounted || _onlineForKey != key || raw == null || raw.isEmpty) {
+      return;
+    }
     try {
-      final spec = OnlineSpec.fromJson(
-        jsonDecode(raw) as Map<String, dynamic>,
-      );
+      final spec = OnlineSpec.fromJson(jsonDecode(raw) as Map<String, dynamic>);
       if (mounted) setState(() => _onlineSpec = spec);
     } catch (_) {}
   }
@@ -2305,26 +2560,34 @@ class _HardwarePageState extends State<HardwarePage> {
       macAddress: gatewayDevice?.macAddress,
       bssid: net?.bssid,
     );
-    final spec =
-        _manualSpec ??
-        matchHardware(
-          '${_loginResult?.manufacturer ?? _manualManufacturer} '
-          '${_loginResult?.model ?? _manualModelText} '
-          '${_loginResult?.boardName ?? ''}',
-        ) ??
-        ident.spec;
+    // Zapisany model pokazujemy tylko dla bieżącej sieci i tylko do
+    // rozpoczęcia logowania. Po zalogowaniu liczy się wyłącznie odczyt
+    // z bieżącego routera: nieznany model to „nie wykryto”, a nie stary
+    // model z zapisu albo skanu poprzedniej sieci.
+    final savedSpec = _hideSavedRouter ? null : _manualSpec;
+    final savedManufacturer = _hideSavedRouter ? '' : _manualManufacturer;
+    final savedModelText = _hideSavedRouter ? '' : _manualModelText;
+    final spec = _loginResult != null
+        ? matchHardware(
+            '${_loginResult!.manufacturer ?? ''} '
+            '${_loginResult!.model ?? ''} '
+            '${_loginResult!.boardName ?? ''}',
+          )
+        : savedSpec ??
+              matchHardware('$savedManufacturer $savedModelText') ??
+              ident.spec;
     final hasManualText =
-        _manualManufacturer.isNotEmpty || _manualModelText.isNotEmpty;
-    final manufacturer =
-        _loginResult?.manufacturer ??
-        _manualSpec?.manufacturer ??
-        (_manualManufacturer.isNotEmpty
-            ? _manualManufacturer
-            : ident.manufacturer);
-    final model =
-        _loginResult?.model ??
-        _manualSpec?.model ??
-        (_manualModelText.isNotEmpty ? _manualModelText : ident.model);
+        savedManufacturer.isNotEmpty || savedModelText.isNotEmpty;
+    final manufacturer = _loginResult != null
+        ? _loginResult!.manufacturer
+        : savedSpec?.manufacturer ??
+              (savedManufacturer.isNotEmpty
+                  ? savedManufacturer
+                  : ident.manufacturer);
+    final model = _loginResult != null
+        ? _loginResult!.model
+        : savedSpec?.model ??
+              (savedModelText.isNotEmpty ? savedModelText : ident.model);
     final firmware = ident.firmware;
     if (spec == null && model != null) {
       final mfr = manufacturer ?? '';
@@ -2334,10 +2597,10 @@ class _HardwarePageState extends State<HardwarePage> {
     }
     final headline =
         spec?.displayName ??
-        (hasManualText
+        (hasManualText && _loginResult == null
             ? [
-                _manualManufacturer,
-                _manualModelText,
+                savedManufacturer,
+                savedModelText,
               ].where((e) => e.isNotEmpty).join(' ')
             : manufacturer != null && model != null
             ? '$manufacturer $model'
@@ -2361,6 +2624,10 @@ class _HardwarePageState extends State<HardwarePage> {
           'baner SSH oraz nazwa w sieci. Specyfikacja z bazy offline.',
           style: TextStyle(color: muted, fontSize: 14),
         ),
+        if (_loginError != null) ...[
+          const SizedBox(height: 12),
+          StageNote(_loginError!),
+        ],
         const SizedBox(height: 14),
         Card(
           child: Padding(
@@ -2384,15 +2651,15 @@ class _HardwarePageState extends State<HardwarePage> {
                 HardwareRow(
                   label: 'Producent',
                   value: manufacturer ?? 'nie wykryto',
-                  source: _manualSpec != null || _manualManufacturer.isNotEmpty
+                  source: savedSpec != null || savedManufacturer.isNotEmpty
                       ? DataSource.manual
                       : manufacturer != null
                       ? DataSource.detected
                       : DataSource.noMeasurement,
                   detail: _loginResult?.manufacturer != null
                       ? 'pewność wysoka: ${_loginResult!.basis}'
-                      : _manualSpec != null || _manualManufacturer.isNotEmpty
-                      ? 'wpisane ręcznie przez montera'
+                      : savedSpec != null || savedManufacturer.isNotEmpty
+                      ? (_savedSource ?? 'wpisane ręcznie przez montera')
                       : ident.manufacturerBasis == null
                       ? null
                       : 'pewność ${ident.manufacturerConfidence}: '
@@ -2402,7 +2669,7 @@ class _HardwarePageState extends State<HardwarePage> {
                 HardwareRow(
                   label: 'Model',
                   value: model ?? 'nie wykryto',
-                  source: _manualSpec != null || _manualModelText.isNotEmpty
+                  source: savedSpec != null || savedModelText.isNotEmpty
                       ? DataSource.manual
                       : model != null
                       ? DataSource.detected
@@ -2410,8 +2677,9 @@ class _HardwarePageState extends State<HardwarePage> {
                   detail: _loginResult?.model != null
                       ? 'pewność wysoka: ${_loginResult!.basis}'
                             '${_loginResult!.boardName == null ? '' : ' · płyta: ${_loginResult!.boardName}'}'
-                      : _manualSpec != null || _manualModelText.isNotEmpty
-                      ? 'wpisane ręcznie przez montera (z tabliczki)'
+                      : savedSpec != null || savedModelText.isNotEmpty
+                      ? (_savedSource ??
+                            'wpisane ręcznie przez montera (z tabliczki)')
                       : ident.modelBasis == null
                       ? (ident.isOpenWrt
                             ? 'Modelu nie wykryto bez logowania do routera. '
@@ -2502,7 +2770,7 @@ class _HardwarePageState extends State<HardwarePage> {
                   DataRow(
                     label: 'Producent i model',
                     value: spec.displayName,
-                    source: _manualSpec != null
+                    source: savedSpec != null
                         ? DataSource.manual
                         : DataSource.detected,
                     detail: ident.isOpenWrt
@@ -2692,7 +2960,9 @@ class _HardwarePageState extends State<HardwarePage> {
                             ? const SizedBox(
                                 width: 20,
                                 height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Icons.cloud_download_outlined),
                         label: Text(
@@ -2821,7 +3091,7 @@ class _HardwarePageState extends State<HardwarePage> {
               'OCR działa na telefonie, zdjęcie nie jest wysyłane do chmury.',
           style: const TextStyle(color: muted, fontSize: 13),
         ),
-        if (widget.scanResult == null) ...[
+        if (_gatewayDevice == null) ...[
           const SizedBox(height: 10),
           const StageNote(
             'Najpierw uruchom skan w zakładce Urządzenia — opis UPnP bramy '
@@ -2895,7 +3165,7 @@ class _HardwarePageState extends State<HardwarePage> {
           ),
         ),
         const SizedBox(height: 8),
-        if (_manualSpec != null)
+        if (savedSpec != null)
           OutlinedButton.icon(
             onPressed: () => _chooseManual(null),
             icon: const Icon(Icons.clear),
@@ -2908,10 +3178,10 @@ class _HardwarePageState extends State<HardwarePage> {
           ListTile(
             dense: true,
             leading: Icon(
-              _manualSpec?.displayName == candidate.displayName
+              savedSpec?.displayName == candidate.displayName
                   ? Icons.check_circle
                   : Icons.router_outlined,
-              color: _manualSpec?.displayName == candidate.displayName
+              color: savedSpec?.displayName == candidate.displayName
                   ? green
                   : muted,
             ),

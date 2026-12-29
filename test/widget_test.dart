@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:montersieci_wifi_tester/main.dart';
 import 'package:montersieci_wifi_tester/hardware_db.dart';
+import 'package:montersieci_wifi_tester/network_info.dart';
+import 'package:montersieci_wifi_tester/router_identity.dart';
 import 'package:montersieci_wifi_tester/score.dart';
 
 void main() {
@@ -137,12 +141,16 @@ void main() {
   test('dopasowanie modelu OpenWrt board_name do bazy', () {
     expect(matchHardware('tplink,archer-c7-v5')?.model, 'Archer C7');
     expect(matchHardware('GL.iNet GL-AR750S')?.model, contains('GL-AR750S'));
-    expect(matchHardware('xiaomi,mi-router-4a-gigabit')?.model,
-        'Mi Router 4A Gigabit');
+    expect(
+      matchHardware('xiaomi,mi-router-4a-gigabit')?.model,
+      'Mi Router 4A Gigabit',
+    );
     expect(matchHardware('Nieznany Router XYZ123'), isNull);
   });
 
-  testWidgets('Sprzet: sekcja specyfikacji widoczna bez modelu', (tester) async {
+  testWidgets('Sprzet: sekcja specyfikacji widoczna bez modelu', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -158,4 +166,84 @@ void main() {
     );
     expect(find.textContaining('Specyfikacja pojawi się'), findsOneWidget);
   });
+
+  testWidgets(
+    'Sprzet: zapisany router nie przechodzi na inna siec o tej samej bramie',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const morning = CurrentNetwork(
+        ssid: 'Dom',
+        bssid: 'aa:bb:cc:dd:ee:01',
+        gateway: '192.168.1.1',
+      );
+      const evening = CurrentNetwork(
+        ssid: 'Dom',
+        bssid: 'aa:bb:cc:dd:ee:02',
+        gateway: '192.168.1.1',
+      );
+      final morningIdentity = RouterNetworkIdentity.fromNetwork(
+        ssid: morning.ssid,
+        bssid: morning.bssid,
+        gateway: morning.gateway,
+      );
+      final store = <String, String>{
+        morningIdentity.primaryStorageKey!: jsonEncode({
+          'manufacturer': 'Acme',
+          'model': 'RouterPoranny123',
+          'manualModel': '',
+          'source': 'odczytane po zalogowaniu do routera, tylko odczyt',
+          'identity': morningIdentity.toJson(),
+        }),
+        // Stary globalny zapis sprzed poprawki: ma byc ignorowany.
+        'hardware:manualManufacturer': 'Acme',
+        'hardware:manualModelText': 'RouterPoranny123',
+      };
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('pl.montersieci/network'),
+            (call) async {
+              switch (call.method) {
+                case 'getString':
+                  return store[(call.arguments as Map)['key']];
+                case 'setString':
+                  final args = call.arguments as Map;
+                  store[args['key'] as String] = args['value'] as String;
+                  return null;
+                case 'readArpTable':
+                  return <Object?>[];
+                default:
+                  return null;
+              }
+            },
+          );
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: HardwarePage(network: morning, scanResult: null),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('RouterPoranny123'), findsWidgets);
+
+      // Wieczorny router: ten sam SSID i adres bramy, inny BSSID.
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: HardwarePage(network: evening, scanResult: null),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('RouterPoranny123'), findsNothing);
+      expect(find.text('nie wykryto'), findsWidgets);
+      // Pozwol dokonczyc rozpoznawanie panelu (timery).
+      await tester.pump(const Duration(seconds: 10));
+    },
+  );
 }

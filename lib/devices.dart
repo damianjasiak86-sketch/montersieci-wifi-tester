@@ -415,12 +415,12 @@ ScanSubnet? scanSubnetFor(String? ipAddress, int? prefixLength) {
   // Maksymalny zakres skanu to /22; mniejsze podsieci skanujemy w całości.
   final scanPrefix = prefix < 22 ? 22 : (prefix > 30 ? 30 : prefix);
   final limited = prefix < 22;
-  final mask = scanPrefix == 0 ? 0 : (0xffffffff << (32 - scanPrefix)) & 0xffffffff;
+  final mask = scanPrefix == 0
+      ? 0
+      : (0xffffffff << (32 - scanPrefix)) & 0xffffffff;
   final network = _ipToInt(octets) & mask;
   final hostCount = (1 << (32 - scanPrefix)) - 2;
-  final hosts = [
-    for (var i = 1; i <= hostCount; i++) _intToIp(network + i),
-  ];
+  final hosts = [for (var i = 1; i <= hostCount; i++) _intToIp(network + i)];
   final networkAddress = _intToIp(network);
   final range = '$networkAddress/$scanPrefix';
   return ScanSubnet(
@@ -672,7 +672,8 @@ List<ArpEntry> parseArpTable(String text) {
     if (fields.length < 4) continue;
     final ip = fields[0];
     if (!RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(ip)) continue;
-    final flags = int.tryParse(fields[2].replaceFirst('0x', ''), radix: 16) ?? 0;
+    final flags =
+        int.tryParse(fields[2].replaceFirst('0x', ''), radix: 16) ?? 0;
     final mac = fields[3].toLowerCase();
     final complete = flags & 0x2 != 0;
     if (!complete || mac == '00:00:00:00:00:00') continue;
@@ -821,10 +822,16 @@ class ScanResult {
     required this.devices,
     required this.subnetDescription,
     required this.checkedHosts,
+    this.networkFingerprint,
   });
   final List<NetworkDevice> devices;
   final String subnetDescription;
   final int checkedHosts;
+
+  /// Odcisk sieci (RouterNetworkIdentity.fingerprint), w której zrobiono
+  /// skan. Wynik skanu z innej sieci — np. porannego routera — nie może
+  /// zasilać rozpoznania wieczornego routera o tym samym adresie bramy.
+  final String? networkFingerprint;
 
   /// Składnik oceny „Osiągalność urządzeń”: odsetek znalezionych,
   /// które odpowiadają. Null, gdy nic nie znaleziono.
@@ -905,17 +912,19 @@ class DeviceScanner {
     required String? phoneIp,
     required int? prefixLength,
     required String? gatewayIp,
+    String? networkFingerprint,
     void Function(ScanProgress)? onProgress,
   }) async {
     _cancelled = false;
     final subnet = scanSubnetFor(phoneIp, prefixLength);
     if (subnet == null) {
-      return const ScanResult(
-        devices: [],
+      return ScanResult(
+        devices: const [],
         subnetDescription:
             'Nie znam adresu IP telefonu, więc nie wiem, jaką podsieć '
             'skanować. Połącz telefon z WiFi klienta i odśwież ekran Start.',
         checkedHosts: 0,
+        networkFingerprint: networkFingerprint,
       );
     }
     final byIp = <String, NetworkDevice>{};
@@ -1015,6 +1024,7 @@ class DeviceScanner {
       devices: found,
       subnetDescription: subnet.description,
       checkedHosts: subnet.hosts.length,
+      networkFingerprint: networkFingerprint,
     );
   }
 
@@ -1109,11 +1119,7 @@ class DeviceScanner {
           '<wsa:MessageID>urn:uuid:montersieci-probe</wsa:MessageID>'
           '<wsa:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</wsa:To>'
           '</soap:Header><soap:Body><wsd:Probe/></soap:Body></soap:Envelope>';
-      socket.send(
-        utf8.encode(probe),
-        InternetAddress('239.255.255.250'),
-        3702,
-      );
+      socket.send(utf8.encode(probe), InternetAddress('239.255.255.250'), 3702);
       await Future<void>.delayed(const Duration(milliseconds: 2800));
       await sub.cancel();
     } catch (_) {
@@ -1351,7 +1357,6 @@ class DeviceScanner {
   }
 }
 
-
 /// Pomiar „ping” do urządzenia czasem nawiązania połączenia TCP
 /// na pierwszy otwarty port. Oznaczany metodą w UI.
 Future<double?> tcpPing(NetworkDevice device) async {
@@ -1476,14 +1481,12 @@ Future<PanelInfo?> _fetchPanelOnce(
     };
   try {
     final uri = Uri(scheme: scheme, host: gatewayIp, port: port, path: path);
-    final request = await client.getUrl(uri).timeout(
-      const Duration(seconds: 2),
-    );
+    final request = await client
+        .getUrl(uri)
+        .timeout(const Duration(seconds: 2));
     request.followRedirects = false;
     request.headers.set('User-Agent', 'MonterSieci-WiFi-Tester');
-    final response = await request.close().timeout(
-      const Duration(seconds: 2),
-    );
+    final response = await request.close().timeout(const Duration(seconds: 2));
     final server = response.headers.value('server');
     final auth = response.headers.value('www-authenticate');
     String? realm;
@@ -1594,7 +1597,11 @@ Future<String?> fetchSshBanner(String gatewayIp) async {
       timeout: const Duration(seconds: 2),
     );
     final data = await socket.first.timeout(const Duration(seconds: 2));
-    final line = utf8.decode(data, allowMalformed: true).split('\n').first.trim();
+    final line = utf8
+        .decode(data, allowMalformed: true)
+        .split('\n')
+        .first
+        .trim();
     return line.isEmpty ? null : line;
   } catch (_) {
     return null;
@@ -1607,8 +1614,7 @@ class GatewayInfo {
   const GatewayInfo({this.panel, this.sshBanner});
   final PanelInfo? panel;
   final String? sshBanner;
-  String get allText =>
-      '${panel?.allText ?? ''} ${sshBanner ?? ''}'.trim();
+  String get allText => '${panel?.allText ?? ''} ${sshBanner ?? ''}'.trim();
 }
 
 /// Pełne rozpoznanie bramy bez logowania: panel WWW + baner SSH.
@@ -1622,7 +1628,6 @@ Future<GatewayInfo> fetchGatewayInfo(String gatewayIp) async {
     sshBanner: results[1] as String?,
   );
 }
-
 
 // ------------------------------------------- firmware vs model (OpenWrt)
 
@@ -1652,16 +1657,15 @@ class FirmwareInfo {
 FirmwareInfo? detectFirmware(String? text) {
   if (text == null || text.trim().isEmpty) return null;
   final t = text.toLowerCase();
-  final isLuci = t.contains('luci') ||
+  final isLuci =
+      t.contains('luci') ||
       t.contains('/cgi-bin/luci') ||
       t.contains('luci-static') ||
       t.contains('sysauth');
   if (isLuci || t.contains('openwrt')) {
     String? version;
-    final branch =
-        RegExp(r'openwrt[- ](\d+\.\d+(?:\.\d+)?)').firstMatch(t);
-    final release =
-        RegExp(r'openwrt\s+(\d+\.\d+\.\d+)').firstMatch(t);
+    final branch = RegExp(r'openwrt[- ](\d+\.\d+(?:\.\d+)?)').firstMatch(t);
+    final release = RegExp(r'openwrt\s+(\d+\.\d+\.\d+)').firstMatch(t);
     version = release?.group(1) ?? branch?.group(1);
     return FirmwareInfo(
       name: 'OpenWrt LuCI',
@@ -1791,9 +1795,12 @@ RouterIdentification identifyRouter({
   String? macAddress,
   String? bssid,
 }) {
-  final upnpText = [upnpManufacturer, upnpModel, friendlyName, hostname]
-      .whereType<String>()
-      .join(' ');
+  final upnpText = [
+    upnpManufacturer,
+    upnpModel,
+    friendlyName,
+    hostname,
+  ].whereType<String>().join(' ');
   final panelText = '${panel?.allText ?? ''} ${panelServer ?? ''}';
   final allText = '$upnpText $panelText ${sshBanner ?? ''}';
   final firmware = detectFirmware(allText);
@@ -1821,8 +1828,9 @@ RouterIdentification identifyRouter({
   }
 
   String? manufacturer = spec?.manufacturer;
-  String? manufacturerBasis =
-      spec == null ? null : 'producent modelu dopasowanego do bazy';
+  String? manufacturerBasis = spec == null
+      ? null
+      : 'producent modelu dopasowanego do bazy';
   String? manufacturerConfidence = modelConfidence;
   if (manufacturer == null &&
       upnpManufacturer != null &&
@@ -1849,8 +1857,7 @@ RouterIdentification identifyRouter({
   if (manufacturer == null) {
     manufacturer = ouiManufacturer(bssid);
     if (manufacturer != null) {
-      manufacturerBasis =
-          'wskazówka z BSSID sieci WiFi (OUI radia), nie model';
+      manufacturerBasis = 'wskazówka z BSSID sieci WiFi (OUI radia), nie model';
       manufacturerConfidence = 'niska';
     }
   }
@@ -1866,7 +1873,6 @@ RouterIdentification identifyRouter({
     firmware: firmware,
   );
 }
-
 
 /// Źródło danej o sprzęcie w UI.
 DataSource hardwareSource({required bool manual, required bool detected}) =>
@@ -1959,7 +1965,8 @@ RouterLoginResult? parseUbusBoard(Object? decoded) {
       boardName: boardName,
       firmware: firmware,
       kernel: (board['kernel'] as String?)?.trim(),
-      basis: 'odczytane po zalogowaniu do routera (ubus system board), '
+      basis:
+          'odczytane po zalogowaniu do routera (ubus system board), '
           'tylko odczyt',
     );
   } catch (_) {
@@ -2008,9 +2015,10 @@ Future<String?> _postJson(
     req.headers.contentType = ContentType.json;
     req.write(jsonEncode(payload));
     final resp = await req.close().timeout(const Duration(seconds: 4));
-    return await resp.transform(utf8.decoder).join().timeout(
-      const Duration(seconds: 4),
-    );
+    return await resp
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 4));
   } catch (_) {
     return null;
   } finally {
@@ -2078,9 +2086,7 @@ Future<RouterLoginResult?> _loginLuci(
   final client = _localClient();
   try {
     final req = await client
-        .postUrl(
-          Uri(scheme: scheme, host: gateway, path: '/cgi-bin/luci'),
-        )
+        .postUrl(Uri(scheme: scheme, host: gateway, path: '/cgi-bin/luci'))
         .timeout(const Duration(seconds: 4));
     req.followRedirects = false;
     req.headers.contentType = ContentType(
@@ -2117,9 +2123,10 @@ Future<RouterLoginResult?> _loginLuci(
     final statusResp = await statusReq.close().timeout(
       const Duration(seconds: 4),
     );
-    final html = await statusResp.transform(utf8.decoder).join().timeout(
-      const Duration(seconds: 4),
-    );
+    final html = await statusResp
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 4));
     // Wyloguj sesję LuCI.
     try {
       final out = await client
@@ -2157,9 +2164,10 @@ Future<RouterLoginResult?> _loginBasicAuth(
       'Basic ${base64Encode(utf8.encode('$username:$password'))}',
     );
     final resp = await req.close().timeout(const Duration(seconds: 4));
-    final body = await resp.transform(utf8.decoder).join().timeout(
-      const Duration(seconds: 4),
-    );
+    final body = await resp
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 4));
     if (resp.statusCode == 401) {
       return const RouterLoginResult(
         basis: 'logowanie Basic Auth',
@@ -2209,7 +2217,8 @@ Future<RouterLoginResult> loginToRouter({
   if (basic != null) return basic;
   return const RouterLoginResult(
     basis: 'logowanie do routera',
-    error: 'Nie udało się odczytać sprzętu po zalogowaniu. Logowanie do '
+    error:
+        'Nie udało się odczytać sprzętu po zalogowaniu. Logowanie do '
         'tego modelu może nie być jeszcze obsługiwane; zostaje wybór '
         'ręczny modelu z bazy albo wpis z tabliczki.',
   );
