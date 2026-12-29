@@ -14,7 +14,7 @@ w("android/app/src/main/res/drawable/launch_background.xml",launch)
 w("android/app/src/main/res/drawable-v21/launch_background.xml",launch)
 w("android/app/src/main/res/values/colors.xml",'''<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_background">#06122B</color>
+    <color name="splash_background">#061257</color>
 </resources>
 ''')
 styles='''<?xml version="1.0" encoding="utf-8"?>
@@ -50,7 +50,7 @@ w("android/app/src/main/res/values-v31/styles.xml",'''<?xml version="1.0" encodi
 # iOS storyboard navy + icon + label
 sb=(root/"ios/Runner/Base.lproj/LaunchScreen.storyboard").read_text()
 sb=sb.replace('<color key="backgroundColor" red="1" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>',
- '<color key="backgroundColor" red="0.023529412" green="0.070588235" blue="0.168627451" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>')
+ '<color key="backgroundColor" red="0.023529412" green="0.070588235" blue="0.341176471" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>')
 if 'MonterSieci: WiFi Tester' not in sb:
     label='''                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="MonterSieci: WiFi Tester" textAlignment="center" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="MS1-la-bel">
                                 <fontDescription key="fontDescription" type="boldSystem" pointSize="22"/>

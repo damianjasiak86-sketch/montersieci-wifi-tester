@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:montersieci_wifi_tester/main.dart';
+import 'package:montersieci_wifi_tester/score.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -58,5 +59,59 @@ void main() {
     // Adres IP z maską w jednej linii, DNS każdy w osobnej linii.
     expect(find.text('192.168.1.123/24'), findsOneWidget);
     expect(find.text('8.8.8.8'), findsOneWidget);
+  });
+
+  testWidgets('splash: ikona bez zmian, pasek widoczny co najmniej 1,5 s', (
+    tester,
+  ) async {
+    var finished = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SplashPage(ready: true, onFinished: () => finished = true),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    // Pasek ładowania i procent są widoczne, splash jeszcze się nie kończy.
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.textContaining('%'), findsOneWidget);
+    expect(finished, isFalse);
+    final icon = tester.getSize(find.byType(Image));
+    expect(icon.width, 144);
+    expect(icon.height, 144);
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(finished, isFalse);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('100%'), findsOneWidget);
+    expect(finished, isTrue);
+  });
+
+  testWidgets('Sprzet: wiersz Model rowny, wyjasnienie pelna szerokoscia', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: EdgeInsets.all(14),
+            child: HardwareRow(
+              label: 'Model',
+              value: 'nie wykryto',
+              source: DataSource.noMeasurement,
+              detail:
+                  'Modelu nie wykryto bez logowania do routera. OpenWrt '
+                  'zastepuje oprogramowanie producenta, a strona logowania '
+                  'LuCI nie podaje modelu sprzetu.',
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('nie wykryto'), findsOneWidget);
+    final detail = tester.getSize(find.textContaining('Modelu nie wykryto'));
+    // Wyjasnienie zajmuje prawie cala szerokosc karty, nie jest zbite z lewej.
+    expect(detail.width, greaterThan(300));
   });
 }

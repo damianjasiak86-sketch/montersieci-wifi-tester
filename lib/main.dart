@@ -66,6 +66,11 @@ class _SplashPageState extends State<SplashPage>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   bool _finishing = false;
+  final Stopwatch _shownFor = Stopwatch()..start();
+
+  /// Minimalny czas pokazywania splashu z paskiem. Bez tego przy szybkim
+  /// odczycie sieci pasek mignąłby tak krótko, że monter by go nie zauważył.
+  static const _minimumVisible = Duration(milliseconds: 1500);
 
   @override
   void initState() {
@@ -75,7 +80,11 @@ class _SplashPageState extends State<SplashPage>
       duration: const Duration(milliseconds: 2400),
     );
     // Do 90% w czasie odczytu sieci; reszta po sygnale gotowości.
-    _controller.animateTo(0.9, curve: Curves.easeOutCubic);
+    _controller.animateTo(
+      0.9,
+      duration: const Duration(milliseconds: 1400),
+      curve: Curves.easeOutCubic,
+    );
     if (widget.ready) _finish();
   }
 
@@ -88,6 +97,16 @@ class _SplashPageState extends State<SplashPage>
   Future<void> _finish() async {
     if (_finishing) return;
     _finishing = true;
+    // Pasek ma być widoczny co najmniej _minimumVisible, nawet gdy sieć
+    // odczyta się od razu; domknięcie do 100% trwa ostatnie 350 ms.
+    final remaining =
+        _minimumVisible -
+        const Duration(milliseconds: 350) -
+        _shownFor.elapsed;
+    if (remaining > Duration.zero) {
+      await Future<void>.delayed(remaining);
+      if (!mounted) return;
+    }
     await _controller.animateTo(
       1,
       duration: const Duration(milliseconds: 350),
@@ -113,10 +132,10 @@ class _SplashPageState extends State<SplashPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF06122B),
+      backgroundColor: const Color(0xFF061257),
       body: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 40),
+        child: FractionallySizedBox(
+          widthFactor: 0.78,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -424,6 +443,69 @@ class DataRow extends StatelessWidget {
               sourceChip(source),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Wiersz karty Sprzęt: etykieta po lewej, wartość po prawej w jednej
+/// linii (jak karta IP/brama/DNS na Starcie), a źródło i wyjaśnienie
+/// pełną szerokością pod wierszem, żeby długi napis nie ściskał tekstu.
+class HardwareRow extends StatelessWidget {
+  const HardwareRow({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.source,
+    this.detail,
+  });
+
+  final String label;
+  final String value;
+  final DataSource source;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                label,
+                style: const TextStyle(color: muted, fontSize: 15),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    value,
+                    softWrap: false,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          sourceChip(source),
+          if (detail != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              detail!,
+              style: const TextStyle(color: muted, fontSize: 13, height: 1.35),
+            ),
+          ],
         ],
       ),
     );
@@ -1814,6 +1896,7 @@ class _HardwarePageState extends State<HardwarePage> {
   PanelInfo? get _panelInfo => _gatewayInfo?.panel;
   bool _checking = false;
   bool _checked = false;
+  String? _checkedGateway;
   HardwareSpec? _manualSpec;
   String _manualQuery = '';
   final _manualManufacturerCtrl = TextEditingController();
@@ -1836,6 +1919,18 @@ class _HardwarePageState extends State<HardwarePage> {
     // Rozpoznanie bramy od razu po wejściu na ekran, bez dodatkowego
     // dotknięcia: panel WWW (z przekierowaniami) + baner SSH.
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkPanel());
+  }
+
+  @override
+  void didUpdateWidget(HardwarePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Ekran Sprzęt powstaje razem z aplikacją (IndexedStack), zwykle zanim
+    // odczyt sieci poda adres bramy. Gdy brama się pojawi albo zmieni,
+    // rozpoznaj panel automatycznie, także bez skanu urządzeń.
+    final gateway = widget.network?.gateway;
+    if (gateway != null && gateway != _checkedGateway && !_checking) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkPanel());
+    }
   }
 
   Future<void> _loadManual() async {
@@ -1864,6 +1959,7 @@ class _HardwarePageState extends State<HardwarePage> {
   Future<void> _checkPanel() async {
     final gateway = widget.network?.gateway;
     if (gateway == null || _checking) return;
+    _checkedGateway = gateway;
     setState(() => _checking = true);
     final info = await fetchGatewayInfo(gateway);
     if (!mounted) return;
@@ -1958,7 +2054,7 @@ class _HardwarePageState extends State<HardwarePage> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                DataRow(
+                HardwareRow(
                   label: 'Producent',
                   value: manufacturer ?? 'nie wykryto',
                   source: _manualSpec != null || _manualManufacturer.isNotEmpty
@@ -1975,12 +2071,9 @@ class _HardwarePageState extends State<HardwarePage> {
                             '${ident.manufacturerBasis}',
                 ),
                 const Divider(height: 1, color: navyBorder),
-                DataRow(
+                HardwareRow(
                   label: 'Model',
-                  value: model ??
-                      (firmware != null
-                          ? 'nie wykryto bez logowania do routera'
-                          : 'nie wykryto'),
+                  value: model ?? 'nie wykryto',
                   source: _manualSpec != null || _manualModelText.isNotEmpty
                       ? DataSource.manual
                       : model != null
@@ -1990,7 +2083,8 @@ class _HardwarePageState extends State<HardwarePage> {
                       ? 'wpisane ręcznie przez montera (z tabliczki)'
                       : ident.modelBasis == null
                       ? (ident.isOpenWrt
-                            ? 'OpenWrt zastępuje oprogramowanie producenta, '
+                            ? 'Modelu nie wykryto bez logowania do routera. '
+                                  'OpenWrt zastępuje oprogramowanie producenta, '
                                   'a strona logowania LuCI nie podaje modelu '
                                   'sprzętu. Model dopisz z tabliczki poniżej.'
                             : null)
@@ -1998,7 +2092,7 @@ class _HardwarePageState extends State<HardwarePage> {
                             '${ident.modelBasis}',
                 ),
                 const Divider(height: 1, color: navyBorder),
-                DataRow(
+                HardwareRow(
                   label: 'Oprogramowanie',
                   value: firmware?.displayName ?? 'nie wykryto',
                   source: firmware != null
@@ -2009,7 +2103,7 @@ class _HardwarePageState extends State<HardwarePage> {
                       : 'pewność ${firmware.confidence}: ${firmware.basis}',
                 ),
                 const SizedBox(height: 10),
-                DataRow(
+                HardwareRow(
                   label: 'Adres / brama',
                   value: net?.gateway ?? 'nieznana',
                   source: net?.gateway != null
@@ -2017,7 +2111,7 @@ class _HardwarePageState extends State<HardwarePage> {
                       : DataSource.unavailable,
                 ),
                 const Divider(height: 1, color: navyBorder),
-                DataRow(
+                HardwareRow(
                   label: 'Generacja WiFi bieżącej sieci',
                   value: net?.generation ?? 'nieznana na tym telefonie',
                   source: net?.generation != null
