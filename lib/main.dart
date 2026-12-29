@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
@@ -7,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
 import 'hardware_db.dart';
 import 'network_info.dart';
+import 'online_spec.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'score.dart';
 
 const navy = Color(0xFF081A3D);
@@ -64,79 +68,81 @@ class SplashPage extends StatefulWidget {
   State<SplashPage> createState() => _SplashPageState();
 }
 
-class _SplashPageState extends State<SplashPage>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  bool _finishing = false;
-  final Stopwatch _shownFor = Stopwatch();
+class _SplashPageState extends State<SplashPage> {
+  // Pasek NIE jest liczony z czasu ściennego. Na słabym telefonie
+  // (Huawei DRA-L21, Android 8.1, build debug) silnik Fluttera startuje
+  // długo, a natywny launch screen Androida przykrywa pierwsze klatki.
+  // AnimationController liczył procent z upływu czasu, więc gdy ekran
+  // wreszcie się pokazał, pasek był już przy ok. 90% — także po starcie
+  // animacji w post-frame callbacku, bo pierwsza klatka frameworka nie
+  // znaczy jeszcze, że powierzchnia jest widoczna dla użytkownika.
+  // Teraz procent rośnie o stały krok przy każdym dostarczonym ticku
+  // timera: jeśli telefon jest wolny i ticki przychodzą rzadziej, splash
+  // trwa dłużej, ale monter zawsze widzi wzrost od niskiego procentu.
+  int _percent = 0;
+  Timer? _timer;
+  bool _started = false;
 
-  /// Minimalny czas pokazywania splashu z paskiem. Bez tego przy szybkim
-  /// odczycie sieci pasek mignąłby tak krótko, że monter by go nie zauważył.
-  static const _minimumVisible = Duration(milliseconds: 1800);
+  static const _tick = Duration(milliseconds: 70);
+  static const _step = 2; // 0->90% w 45 tickach, ok. 3,2 s przy płynnych klatkach
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2400),
-    );
-    // Animację startujemy dopiero po pierwszej klatce Flutter splashu.
-    // Wcześniej pasek „szedł” pod natywnym splash Androida, więc monter
-    // widział go dopiero przy ok. 90%. Teraz rośnie płynnie od 0%.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Krótka pauza po pierwszej klatce: natywny splash zdąży zejść,
+      // a pasek rusza dopiero, gdy ekran jest faktycznie widoczny.
+      Future<void>.delayed(const Duration(milliseconds: 350), _start);
+    });
+  }
+
+  void _start() {
+    if (!mounted || _started) return;
+    _started = true;
+    _timer = Timer.periodic(_tick, (_) {
       if (!mounted) return;
-      _shownFor.start();
-      _controller.animateTo(
-        0.9,
-        duration: const Duration(milliseconds: 1800),
-        curve: Curves.linear,
-      );
-      if (widget.ready) _finish();
+      final target = widget.ready ? 100 : 90;
+      if (_percent >= target) {
+        if (widget.ready && _percent >= 100) {
+          _timer?.cancel();
+          widget.onFinished?.call();
+        }
+        return;
+      }
+      setState(() => _percent = (_percent + _step).clamp(0, target));
+      if (widget.ready && _percent >= 100) {
+        _timer?.cancel();
+        // 100% ma chwilę zostać na ekranie, zanim wejdzie Start.
+        Future<void>.delayed(const Duration(milliseconds: 250), () {
+          if (mounted) widget.onFinished?.call();
+        });
+      }
     });
   }
 
   @override
   void didUpdateWidget(SplashPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.ready && !oldWidget.ready) _finish();
-  }
-
-  Future<void> _finish() async {
-    if (_finishing || !_shownFor.isRunning) return;
-    _finishing = true;
-    // Pasek ma być widoczny co najmniej _minimumVisible, nawet gdy sieć
-    // odczyta się od razu; domknięcie do 100% trwa ostatnie 350 ms.
-    final remaining =
-        _minimumVisible - const Duration(milliseconds: 350) - _shownFor.elapsed;
-    if (remaining > Duration.zero) {
-      await Future<void>.delayed(remaining);
-      if (!mounted) return;
-    }
-    await _controller.animateTo(
-      1,
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeOut,
-    );
-    if (mounted) widget.onFinished?.call();
+    if (widget.ready && !oldWidget.ready && !_started) _start();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _timer?.cancel();
     super.dispose();
   }
 
-  String _stage(double value) {
-    if (value >= 1) return 'Gotowe';
-    if (value >= 0.75) return 'Sprawdzam bramę i DNS…';
-    if (value >= 0.45) return 'Odczytuję sieć WiFi…';
-    if (value >= 0.15) return 'Przygotowuję pomiar…';
+  String _stage(int percent) {
+    if (percent >= 100) return 'Gotowe';
+    if (percent >= 75) return 'Sprawdzam bramę i DNS…';
+    if (percent >= 45) return 'Odczytuję sieć WiFi…';
+    if (percent >= 15) return 'Przygotowuję pomiar…';
     return 'Ładowanie…';
   }
 
   @override
   Widget build(BuildContext context) {
+    final value = _percent / 100;
     return Scaffold(
       backgroundColor: const Color(0xFF061257),
       body: Center(
@@ -145,13 +151,10 @@ class _SplashPageState extends State<SplashPage>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(32),
-                child: const Image(
-                  image: AssetImage('assets/splash-icon.png'),
-                  width: 144,
-                  height: 144,
-                ),
+              const Image(
+                image: AssetImage('assets/splash-icon.png'),
+                width: 144,
+                height: 144,
               ),
               const SizedBox(height: 24),
               const Text(
@@ -164,45 +167,32 @@ class _SplashPageState extends State<SplashPage>
                 ),
               ),
               const SizedBox(height: 36),
-              AnimatedBuilder(
-                animation: _controller,
-                builder: (context, _) {
-                  final value = _controller.value.clamp(0.0, 1.0);
-                  final percent = (value * 100).round();
-                  return Column(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(
-                          value: value,
-                          minHeight: 12,
-                          backgroundColor: const Color(0xFF1D3A6E),
-                          valueColor: const AlwaysStoppedAnimation<Color>(
-                            green,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            _stage(value),
-                            style: const TextStyle(color: muted, fontSize: 15),
-                          ),
-                          Text(
-                            '$percent%',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  );
-                },
+              ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: LinearProgressIndicator(
+                  value: value,
+                  minHeight: 12,
+                  backgroundColor: const Color(0xFF1D3A6E),
+                  valueColor: const AlwaysStoppedAnimation<Color>(green),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    _stage(_percent),
+                    style: const TextStyle(color: muted, fontSize: 15),
+                  ),
+                  Text(
+                    '$_percent%',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1904,6 +1894,9 @@ class _HardwarePageState extends State<HardwarePage> {
   String _manualModelText = '';
   RouterLoginResult? _loginResult;
   bool _loggingIn = false;
+  OnlineSpec? _onlineSpec;
+  bool _onlineBusy = false;
+  String? _onlineForKey;
   bool _ocrBusy = false;
   String? _nameplateSource;
 
@@ -2211,6 +2204,86 @@ class _HardwarePageState extends State<HardwarePage> {
     await LocalStore.set('hardware:manualModel', spec?.displayName ?? '');
   }
 
+  Future<void> _loadOnlineCache(String manufacturer, String model) async {
+    final key = onlineSpecCacheKey(manufacturer, model);
+    if (_onlineForKey == key) return;
+    _onlineForKey = key;
+    final raw = await LocalStore.get(key);
+    if (!mounted || raw == null || raw.isEmpty) return;
+    try {
+      final spec = OnlineSpec.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      );
+      if (mounted) setState(() => _onlineSpec = spec);
+    } catch (_) {}
+  }
+
+  Future<void> _fetchOnline(String manufacturer, String model) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pobrać specyfikację online?'),
+        content: Text(
+          'Nazwa modelu „$manufacturer $model” zostanie wysłana do '
+          'wyszukiwarki, a potem pobrana zostanie strona producenta. '
+          'Potrzebny jest internet. Dane klienta ani hasła nie są wysyłane. '
+          'Pobrana specyfikacja zapisze się na telefonie i będzie działać offline.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Anuluj'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Pobierz specyfikację online'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _onlineBusy = true);
+    final spec = await fetchOnlineSpec(
+      manufacturer: manufacturer,
+      model: model,
+    );
+    if (!mounted) return;
+    setState(() => _onlineBusy = false);
+    if (spec == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Nie udało się pobrać specyfikacji. Sprawdź internet '
+            'i spróbuj ponownie. Baza offline działa dalej.',
+          ),
+          duration: Duration(seconds: 6),
+        ),
+      );
+      return;
+    }
+    await LocalStore.set(
+      onlineSpecCacheKey(manufacturer, model),
+      jsonEncode(spec.toJson()),
+    );
+    if (mounted) setState(() => _onlineSpec = spec);
+  }
+
+  Future<void> _deleteOnline(String manufacturer, String model) async {
+    await LocalStore.set(onlineSpecCacheKey(manufacturer, model), '');
+    if (mounted) setState(() => _onlineSpec = null);
+  }
+
+  Future<void> _openUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Nie udało się otworzyć strony: $url')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final net = widget.network;
@@ -2253,6 +2326,12 @@ class _HardwarePageState extends State<HardwarePage> {
         _manualSpec?.model ??
         (_manualModelText.isNotEmpty ? _manualModelText : ident.model);
     final firmware = ident.firmware;
+    if (spec == null && model != null) {
+      final mfr = manufacturer ?? '';
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _loadOnlineCache(mfr, model),
+      );
+    }
     final headline =
         spec?.displayName ??
         (hasManualText
@@ -2518,10 +2597,120 @@ class _HardwarePageState extends State<HardwarePage> {
                     padding: EdgeInsets.symmetric(vertical: 10),
                     child: Text(
                       'Pełnej specyfikacji tego modelu nie ma jeszcze w bazie offline. '
-                      'Powyżej są dane odczytane z routera. Najbliższy model możesz wybrać ręcznie z wyszukiwarki poniżej — specyfikacji nie zgadujemy.',
+                      'Powyżej są dane odczytane z routera. Możesz pobrać specyfikację online ze strony producenta albo wybrać najbliższy model ręcznie z wyszukiwarki poniżej — specyfikacji nie zgadujemy.',
                       style: TextStyle(fontSize: 15, height: 1.35),
                     ),
                   ),
+                  if (_onlineSpec != null) ...[
+                    const Divider(height: 1, color: navyBorder),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        'Pobrane online ze strony producenta, ${_onlineSpec!.fetchedAt}',
+                        style: const TextStyle(
+                          color: cyan,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (_onlineSpec!.hasFields)
+                      for (final e in _onlineSpec!.fields.entries) ...[
+                        DataRow(
+                          label: e.key,
+                          value: e.value,
+                          source: DataSource.inferred,
+                          detail: 'odczytane ze strony producenta',
+                        ),
+                        const Divider(height: 1, color: navyBorder),
+                      ]
+                    else
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          'Specyfikacji nie udało się odczytać automatycznie ze strony producenta. Otwórz stronę producenta poniżej.',
+                          style: TextStyle(fontSize: 15, height: 1.35),
+                        ),
+                      ),
+                    InkWell(
+                      onTap: () => _openUrl(_onlineSpec!.sourceUrl),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          'Źródło: ${_onlineSpec!.sourceName}\n${_onlineSpec!.sourceUrl}',
+                          style: const TextStyle(
+                            color: cyan,
+                            fontSize: 14,
+                            decoration: TextDecoration.underline,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ),
+                    for (final link in _onlineSpec!.links.where(
+                      (l) => l != _onlineSpec!.sourceUrl,
+                    ))
+                      InkWell(
+                        onTap: () => _openUrl(link),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            link,
+                            style: const TextStyle(
+                              color: cyan,
+                              fontSize: 13,
+                              decoration: TextDecoration.underline,
+                            ),
+                          ),
+                        ),
+                      ),
+                    Row(
+                      children: [
+                        TextButton.icon(
+                          onPressed: _onlineBusy
+                              ? null
+                              : () => _fetchOnline(manufacturer ?? '', model),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Odśwież online'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () =>
+                              _deleteOnline(manufacturer ?? '', model),
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('Usuń pobraną'),
+                        ),
+                      ],
+                    ),
+                  ] else
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: FilledButton.icon(
+                        onPressed: _onlineBusy
+                            ? null
+                            : () => _fetchOnline(manufacturer ?? '', model),
+                        icon: _onlineBusy
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.cloud_download_outlined),
+                        label: Text(
+                          _onlineBusy
+                              ? 'Pobieram specyfikację…'
+                              : 'Pobierz specyfikację online',
+                        ),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52),
+                          backgroundColor: cyan,
+                          foregroundColor: const Color(0xFF04263B),
+                          textStyle: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),

@@ -34,7 +34,11 @@ void main() {
 
   testWidgets('szkielet: nawigacja, SSID i ocena wstepna', (tester) async {
     await tester.pumpWidget(const MonterSieciApp());
-    await tester.pumpAndSettle();
+    // Splash z paskiem krokowym trwa kilka sekund; przeczekaj go.
+    for (var i = 0; i < 60 && find.text('Pomiar').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pump();
     expect(find.text('Pomiar'), findsOneWidget);
     expect(find.text('Urządzenia'), findsOneWidget);
     expect(find.text('Sprzęt'), findsOneWidget);
@@ -64,7 +68,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('splash: ikona bez zmian, pasek widoczny co najmniej 1,5 s', (
+  testWidgets('splash: pasek rosnie krokami od niskiego procentu', (
     tester,
   ) async {
     var finished = false;
@@ -73,28 +77,29 @@ void main() {
         home: SplashPage(ready: true, onFinished: () => finished = true),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 200));
-    // Pasek widoczny od niskiego procentu, nie dopiero przy 90%.
+    // Po pierwszej klatce procent jest niski (pauza przed startem),
+    // nie przy 90% jak przy animacji liczonej z czasu sciennego.
+    await tester.pump(const Duration(milliseconds: 100));
     final early = tester.widget<LinearProgressIndicator>(
       find.byType(LinearProgressIndicator),
     );
-    expect(early.value, lessThan(0.3));
-    await tester.pump(const Duration(milliseconds: 500));
+    expect(early.value, lessThan(0.1));
+    expect(find.textContaining('%'), findsOneWidget);
+    final icon = tester.getSize(find.byType(Image));
+    expect(icon.width, 144);
+    expect(icon.height, 144);
+    // Procent rosnie o stale kroki przy kolejnych tickach.
+    await tester.pump(const Duration(milliseconds: 700));
     final later = tester.widget<LinearProgressIndicator>(
       find.byType(LinearProgressIndicator),
     );
     expect(later.value, greaterThan(early.value!));
-    expect(later.value, lessThan(0.9));
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    expect(find.textContaining('%'), findsOneWidget);
+    expect(later.value, lessThan(0.5));
     expect(finished, isFalse);
-    final icon = tester.getSize(find.byType(Image));
-    expect(icon.width, 144);
-    expect(icon.height, 144);
-    await tester.pump(const Duration(milliseconds: 700));
-    expect(finished, isFalse);
-    await tester.pump(const Duration(milliseconds: 900));
-    await tester.pump(const Duration(milliseconds: 400));
+    // Do 100% potrzeba kolejnych tickow; splash nie konczy sie od razu.
+    for (var i = 0; i < 60 && !finished; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     expect(find.text('100%'), findsOneWidget);
     expect(finished, isTrue);
   });
