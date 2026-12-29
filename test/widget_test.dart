@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:montersieci_wifi_tester/main.dart';
+import 'package:montersieci_wifi_tester/hardware_db.dart';
 import 'package:montersieci_wifi_tester/score.dart';
 
 void main() {
@@ -70,8 +71,18 @@ void main() {
         home: SplashPage(ready: true, onFinished: () => finished = true),
       ),
     );
+    await tester.pump(const Duration(milliseconds: 200));
+    // Pasek widoczny od niskiego procentu, nie dopiero przy 90%.
+    final early = tester.widget<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator),
+    );
+    expect(early.value, lessThan(0.3));
     await tester.pump(const Duration(milliseconds: 500));
-    // Pasek ładowania i procent są widoczne, splash jeszcze się nie kończy.
+    final later = tester.widget<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator),
+    );
+    expect(later.value, greaterThan(early.value!));
+    expect(later.value, lessThan(0.9));
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.textContaining('%'), findsOneWidget);
     expect(finished, isFalse);
@@ -80,7 +91,8 @@ void main() {
     expect(icon.height, 144);
     await tester.pump(const Duration(milliseconds: 700));
     expect(finished, isFalse);
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('100%'), findsOneWidget);
     expect(finished, isTrue);
   });
@@ -113,5 +125,30 @@ void main() {
     final detail = tester.getSize(find.textContaining('Modelu nie wykryto'));
     // Wyjasnienie zajmuje prawie cala szerokosc karty, nie jest zbite z lewej.
     expect(detail.width, greaterThan(300));
+  });
+
+  test('dopasowanie modelu OpenWrt board_name do bazy', () {
+    expect(matchHardware('tplink,archer-c7-v5')?.model, 'Archer C7');
+    expect(matchHardware('GL.iNet GL-AR750S')?.model, contains('GL-AR750S'));
+    expect(matchHardware('xiaomi,mi-router-4a-gigabit')?.model,
+        'Mi Router 4A Gigabit');
+    expect(matchHardware('Nieznany Router XYZ123'), isNull);
+  });
+
+  testWidgets('Sprzet: sekcja specyfikacji widoczna bez modelu', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: HardwarePage(network: null, scanResult: null)),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.text('Informacje o sprzęcie / Specyfikacja producenta'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Specyfikacja pojawi się'), findsOneWidget);
   });
 }

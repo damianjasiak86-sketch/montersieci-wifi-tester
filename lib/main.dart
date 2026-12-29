@@ -68,11 +68,11 @@ class _SplashPageState extends State<SplashPage>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   bool _finishing = false;
-  final Stopwatch _shownFor = Stopwatch()..start();
+  final Stopwatch _shownFor = Stopwatch();
 
   /// Minimalny czas pokazywania splashu z paskiem. Bez tego przy szybkim
   /// odczycie sieci pasek mignąłby tak krótko, że monter by go nie zauważył.
-  static const _minimumVisible = Duration(milliseconds: 1500);
+  static const _minimumVisible = Duration(milliseconds: 1800);
 
   @override
   void initState() {
@@ -81,13 +81,19 @@ class _SplashPageState extends State<SplashPage>
       vsync: this,
       duration: const Duration(milliseconds: 2400),
     );
-    // Do 90% w czasie odczytu sieci; reszta po sygnale gotowości.
-    _controller.animateTo(
-      0.9,
-      duration: const Duration(milliseconds: 1400),
-      curve: Curves.easeOutCubic,
-    );
-    if (widget.ready) _finish();
+    // Animację startujemy dopiero po pierwszej klatce Flutter splashu.
+    // Wcześniej pasek „szedł” pod natywnym splash Androida, więc monter
+    // widział go dopiero przy ok. 90%. Teraz rośnie płynnie od 0%.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _shownFor.start();
+      _controller.animateTo(
+        0.9,
+        duration: const Duration(milliseconds: 1800),
+        curve: Curves.linear,
+      );
+      if (widget.ready) _finish();
+    });
   }
 
   @override
@@ -97,14 +103,12 @@ class _SplashPageState extends State<SplashPage>
   }
 
   Future<void> _finish() async {
-    if (_finishing) return;
+    if (_finishing || !_shownFor.isRunning) return;
     _finishing = true;
     // Pasek ma być widoczny co najmniej _minimumVisible, nawet gdy sieć
     // odczyta się od razu; domknięcie do 100% trwa ostatnie 350 ms.
     final remaining =
-        _minimumVisible -
-        const Duration(milliseconds: 350) -
-        _shownFor.elapsed;
+        _minimumVisible - const Duration(milliseconds: 350) - _shownFor.elapsed;
     if (remaining > Duration.zero) {
       await Future<void>.delayed(remaining);
       if (!mounted) return;
@@ -184,10 +188,7 @@ class _SplashPageState extends State<SplashPage>
                         children: [
                           Text(
                             _stage(value),
-                            style: const TextStyle(
-                              color: muted,
-                              fontSize: 15,
-                            ),
+                            style: const TextStyle(color: muted, fontSize: 15),
                           ),
                           Text(
                             '$percent%',
@@ -477,10 +478,7 @@ class HardwareRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                label,
-                style: const TextStyle(color: muted, fontSize: 15),
-              ),
+              Text(label, style: const TextStyle(color: muted, fontSize: 15)),
               const SizedBox(width: 12),
               Expanded(
                 child: FittedBox(
@@ -1780,8 +1778,7 @@ class _DeviceDetailPageState extends State<DeviceDetailPage> {
                         : _pingMs == null
                         ? 'brak pomiaru'
                         : '${_pingMs!.toStringAsFixed(0)} ms',
-                    source:
-                        device.icmpPingMs != null || _pingMs != null
+                    source: device.icmpPingMs != null || _pingMs != null
                         ? DataSource.measured
                         : DataSource.noMeasurement,
                     detail: device.icmpPingMs != null
@@ -2059,7 +2056,10 @@ class _HardwarePageState extends State<HardwarePage> {
     if (result.ok) {
       // Wynik rozpoznania bez hasła zostaje lokalnie jak ręczna poprawka.
       if (result.manufacturer != null) {
-        await LocalStore.set('hardware:manualManufacturer', result.manufacturer!);
+        await LocalStore.set(
+          'hardware:manualManufacturer',
+          result.manufacturer!,
+        );
       }
       if (result.model != null) {
         await LocalStore.set('hardware:manualModelText', result.model!);
@@ -2071,7 +2071,8 @@ class _HardwarePageState extends State<HardwarePage> {
         content: Text(
           result.ok
               ? 'Odczytano sprzęt: '
-                    '${result.manufacturer ?? ''} ${result.model ?? ''}'.trim()
+                        '${result.manufacturer ?? ''} ${result.model ?? ''}'
+                    .trim()
               : result.error ?? 'Nie udało się odczytać sprzętu.',
         ),
         duration: const Duration(seconds: 6),
@@ -2093,9 +2094,7 @@ class _HardwarePageState extends State<HardwarePage> {
       }
       photoPath = picked.path;
       // OCR na telefonie (ML Kit), zdjęcie nie jest wysyłane do chmury.
-      final recognizer = TextRecognizer(
-        script: TextRecognitionScript.latin,
-      );
+      final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
       try {
         final result = await recognizer.processImage(
           InputImage.fromFilePath(picked.path),
@@ -2105,7 +2104,8 @@ class _HardwarePageState extends State<HardwarePage> {
         await recognizer.close();
       }
     } catch (e) {
-      error = 'Nie udało się użyć aparatu/galerii albo odczytać zdjęcia. '
+      error =
+          'Nie udało się użyć aparatu/galerii albo odczytać zdjęcia. '
           'Sprawdź zgodę na aparat w ustawieniach telefonu. '
           'Aplikacja działa dalej bez zdjęcia tabliczki.';
     }
@@ -2232,25 +2232,29 @@ class _HardwarePageState extends State<HardwarePage> {
       macAddress: gatewayDevice?.macAddress,
       bssid: net?.bssid,
     );
-    final spec = _manualSpec ??
-        (_loginResult?.model == null
-            ? ident.spec
-            : matchHardware(
-                    '${_loginResult!.manufacturer ?? ''} ${_loginResult!.model}',
-                  ) ??
-                  ident.spec);
+    final spec =
+        _manualSpec ??
+        matchHardware(
+          '${_loginResult?.manufacturer ?? _manualManufacturer} '
+          '${_loginResult?.model ?? _manualModelText} '
+          '${_loginResult?.boardName ?? ''}',
+        ) ??
+        ident.spec;
     final hasManualText =
         _manualManufacturer.isNotEmpty || _manualModelText.isNotEmpty;
-    final manufacturer = _loginResult?.manufacturer ??
+    final manufacturer =
+        _loginResult?.manufacturer ??
         _manualSpec?.manufacturer ??
         (_manualManufacturer.isNotEmpty
             ? _manualManufacturer
             : ident.manufacturer);
-    final model = _loginResult?.model ??
+    final model =
+        _loginResult?.model ??
         _manualSpec?.model ??
         (_manualModelText.isNotEmpty ? _manualModelText : ident.model);
     final firmware = ident.firmware;
-    final headline = spec?.displayName ??
+    final headline =
+        spec?.displayName ??
         (hasManualText
             ? [
                 _manualManufacturer,
@@ -2308,8 +2312,7 @@ class _HardwarePageState extends State<HardwarePage> {
                       : DataSource.noMeasurement,
                   detail: _loginResult?.manufacturer != null
                       ? 'pewność wysoka: ${_loginResult!.basis}'
-                      : _manualSpec != null ||
-                              _manualManufacturer.isNotEmpty
+                      : _manualSpec != null || _manualManufacturer.isNotEmpty
                       ? 'wpisane ręcznie przez montera'
                       : ident.manufacturerBasis == null
                       ? null
@@ -2327,7 +2330,7 @@ class _HardwarePageState extends State<HardwarePage> {
                       : DataSource.noMeasurement,
                   detail: _loginResult?.model != null
                       ? 'pewność wysoka: ${_loginResult!.basis}'
-                          '${_loginResult!.boardName == null ? '' : ' · płyta: ${_loginResult!.boardName}'}'
+                            '${_loginResult!.boardName == null ? '' : ' · płyta: ${_loginResult!.boardName}'}'
                       : _manualSpec != null || _manualModelText.isNotEmpty
                       ? 'wpisane ręcznie przez montera (z tabliczki)'
                       : ident.modelBasis == null
@@ -2343,7 +2346,8 @@ class _HardwarePageState extends State<HardwarePage> {
                 const Divider(height: 1, color: navyBorder),
                 HardwareRow(
                   label: 'Oprogramowanie',
-                  value: _loginResult?.firmware ??
+                  value:
+                      _loginResult?.firmware ??
                       firmware?.displayName ??
                       'nie wykryto',
                   source: _loginResult?.firmware != null || firmware != null
@@ -2351,7 +2355,7 @@ class _HardwarePageState extends State<HardwarePage> {
                       : DataSource.noMeasurement,
                   detail: _loginResult?.firmware != null
                       ? 'pewność wysoka: ${_loginResult!.basis}'
-                          '${_loginResult!.kernel == null ? '' : ' · kernel ${_loginResult!.kernel}'}'
+                            '${_loginResult!.kernel == null ? '' : ' · kernel ${_loginResult!.kernel}'}'
                       : firmware == null
                       ? null
                       : 'pewność ${firmware.confidence}: ${firmware.basis}',
@@ -2404,6 +2408,129 @@ class _HardwarePageState extends State<HardwarePage> {
             ),
           ),
         ),
+        const SizedBox(height: 16),
+        const Text(
+          'Informacje o sprzęcie / Specyfikacja producenta',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        if (spec != null)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Column(
+                children: [
+                  DataRow(
+                    label: 'Producent i model',
+                    value: spec.displayName,
+                    source: _manualSpec != null
+                        ? DataSource.manual
+                        : DataSource.detected,
+                    detail: ident.isOpenWrt
+                        ? 'specyfikacja dotyczy sprzętu; oprogramowanie '
+                              'to ${_loginResult?.firmware ?? firmware?.displayName ?? 'OpenWrt'}, nie oryginalne '
+                              'oprogramowanie producenta'
+                        : null,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Oprogramowanie',
+                    value:
+                        _loginResult?.firmware ??
+                        firmware?.displayName ??
+                        'nie wykryto',
+                    source: DataSource.detected,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Generacja WiFi',
+                    value: spec.wifiGeneration,
+                    source: DataSource.inferred,
+                    detail: 'specyfikacja producenta z bazy offline',
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Pasma i maksymalne prędkości',
+                    value: spec.bandsAndSpeeds,
+                    source: DataSource.inferred,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Porty LAN/WAN',
+                    value: spec.ports,
+                    source: DataSource.inferred,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'PoE',
+                    value: spec.poe ?? 'brak danych',
+                    source: DataSource.inferred,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Domyślny adres panelu',
+                    value: spec.defaultPanel,
+                    source: DataSource.inferred,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Strona producenta',
+                    value: spec.manufacturerUrl,
+                    source: DataSource.inferred,
+                    detail:
+                        'baza offline aplikacji, dane producentów, stan $hardwareDbDate',
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (model != null)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DataRow(
+                    label: 'Producent',
+                    value: manufacturer ?? 'nie wykryto',
+                    source: DataSource.detected,
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Model',
+                    value: model,
+                    source: DataSource.detected,
+                    detail: _loginResult?.boardName == null
+                        ? null
+                        : 'płyta/board: ${_loginResult!.boardName}',
+                  ),
+                  const Divider(height: 1, color: navyBorder),
+                  DataRow(
+                    label: 'Oprogramowanie',
+                    value:
+                        _loginResult?.firmware ??
+                        firmware?.displayName ??
+                        'nie wykryto',
+                    source: DataSource.detected,
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      'Pełnej specyfikacji tego modelu nie ma jeszcze w bazie offline. '
+                      'Powyżej są dane odczytane z routera. Najbliższy model możesz wybrać ręcznie z wyszukiwarki poniżej — specyfikacji nie zgadujemy.',
+                      style: TextStyle(fontSize: 15, height: 1.35),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          const StageNote(
+            'Specyfikacja pojawi się po rozpoznaniu modelu: zaloguj się do routera, '
+            'zrób zdjęcie tabliczki znamionowej albo wybierz model ręcznie z bazy poniżej.',
+          ),
         const SizedBox(height: 12),
         FilledButton.icon(
           onPressed: net?.gateway == null || _checking ? null : _checkPanel,
@@ -2518,75 +2645,6 @@ class _HardwarePageState extends State<HardwarePage> {
             'Panel WWW i SSH bramy nie podały rozpoznawalnych danych. '
             'Uruchom skan w zakładce Urządzenia (opis UPnP) albo wybierz '
             'model ręcznie z bazy poniżej.',
-          ),
-        ],
-        if (spec != null) ...[
-          const SizedBox(height: 16),
-          const Text(
-            'Informacje o sprzęcie',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Column(
-                children: [
-                  DataRow(
-                    label: 'Producent i model',
-                    value: spec.displayName,
-                    source: _manualSpec != null
-                        ? DataSource.manual
-                        : DataSource.detected,
-                    detail: ident.isOpenWrt
-                        ? 'specyfikacja dotyczy sprzętu; oprogramowanie '
-                              'to ${firmware!.displayName}, nie oryginalne '
-                              'oprogramowanie producenta'
-                        : null,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Generacja WiFi',
-                    value: spec.wifiGeneration,
-                    source: DataSource.inferred,
-                    detail: 'specyfikacja producenta z bazy offline',
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Pasma i maksymalne prędkości',
-                    value: spec.bandsAndSpeeds,
-                    source: DataSource.inferred,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Porty LAN/WAN',
-                    value: spec.ports,
-                    source: DataSource.inferred,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'PoE',
-                    value: spec.poe ?? 'brak danych',
-                    source: DataSource.inferred,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Domyślny adres panelu',
-                    value: spec.defaultPanel,
-                    source: DataSource.inferred,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Strona producenta',
-                    value: spec.manufacturerUrl,
-                    source: DataSource.inferred,
-                    detail:
-                        'baza offline aplikacji, dane producentów, '
-                        'stan $hardwareDbDate',
-                  ),
-                ],
-              ),
-            ),
           ),
         ],
         const SizedBox(height: 16),

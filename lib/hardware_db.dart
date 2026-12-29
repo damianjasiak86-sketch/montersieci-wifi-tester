@@ -440,7 +440,17 @@ HardwareSpec? matchHardware(String? text) {
   var bestLength = 0;
   for (final spec in hardwareDb) {
     if (spec.isFirmware) continue;
-    final candidates = [spec.model, spec.displayName, ...spec.aliases];
+    // Warianty zapisu z OpenWrt board_name/modelu: bez nawiasów
+    // (np. „GL-AR750S (Slate)” -> „gl-ar750s”), z przecinkami/podkreśleniami
+    // producenta (np. „tplink,archer-c7-v5”) i sufiksami wersji sprzętowej.
+    final bareModel = spec.model.replaceAll(RegExp(r'\([^)]*\)'), '').trim();
+    final candidates = [
+      spec.model,
+      bareModel,
+      spec.displayName,
+      '${spec.manufacturer} $bareModel',
+      ...spec.aliases,
+    ];
     for (final candidate in candidates) {
       final needle = _normalize(candidate);
       if (needle.length >= 4 &&
