@@ -2672,6 +2672,21 @@ class _HardwarePageState extends State<HardwarePage> {
         : savedSpec?.model ??
               (savedModelText.isNotEmpty ? savedModelText : ident.model);
     final firmware = ident.firmware;
+    // System mesh zarządzany aplikacją producenta (np. Deco) nie ma
+    // panelu WWW: zamiast gołego „nie wykryto” wyjaśniamy, że logowanie
+    // odbywa się w aplikacji producenta. To wnioskowanie z rozpoznanego
+    // systemu, nie odczyt z panelu.
+    final detectedFirmware = _loginResult?.firmware ?? firmware?.displayName;
+    final appManaged = detectedFirmware == null
+        ? appManagedSystem(spec: spec, manufacturer: manufacturer, model: model)
+        : null;
+    final firmwareValue =
+        detectedFirmware ?? appManaged?.value ?? 'nie wykryto';
+    final firmwareSource = detectedFirmware != null
+        ? DataSource.detected
+        : appManaged != null
+        ? DataSource.inferred
+        : DataSource.noMeasurement;
     if (spec == null && model != null) {
       final mfr = manufacturer ?? '';
       WidgetsBinding.instance.addPostFrameCallback(
@@ -2778,19 +2793,14 @@ class _HardwarePageState extends State<HardwarePage> {
                 const Divider(height: 1, color: navyBorder),
                 HardwareRow(
                   label: 'Oprogramowanie',
-                  value:
-                      _loginResult?.firmware ??
-                      firmware?.displayName ??
-                      'nie wykryto',
-                  source: _loginResult?.firmware != null || firmware != null
-                      ? DataSource.detected
-                      : DataSource.noMeasurement,
+                  value: firmwareValue,
+                  source: firmwareSource,
                   detail: _loginResult?.firmware != null
                       ? 'pewność wysoka: ${_loginResult!.basis}'
                             '${_loginResult!.kernel == null ? '' : ' · kernel ${_loginResult!.kernel}'}'
-                      : firmware == null
-                      ? null
-                      : 'pewność ${firmware.confidence}: ${firmware.basis}',
+                      : firmware != null
+                      ? 'pewność ${firmware.confidence}: ${firmware.basis}'
+                      : appManaged?.explanation,
                 ),
                 const SizedBox(height: 10),
                 HardwareRow(
@@ -2867,11 +2877,8 @@ class _HardwarePageState extends State<HardwarePage> {
                   const Divider(height: 1, color: navyBorder),
                   DataRow(
                     label: 'Oprogramowanie',
-                    value:
-                        _loginResult?.firmware ??
-                        firmware?.displayName ??
-                        'nie wykryto',
-                    source: DataSource.detected,
+                    value: firmwareValue,
+                    source: firmwareSource,
                   ),
                   const Divider(height: 1, color: navyBorder),
                   DataRow(
@@ -2948,11 +2955,8 @@ class _HardwarePageState extends State<HardwarePage> {
                   const Divider(height: 1, color: navyBorder),
                   DataRow(
                     label: 'Oprogramowanie',
-                    value:
-                        _loginResult?.firmware ??
-                        firmware?.displayName ??
-                        'nie wykryto',
-                    source: DataSource.detected,
+                    value: firmwareValue,
+                    source: firmwareSource,
                   ),
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 10),
@@ -3079,9 +3083,13 @@ class _HardwarePageState extends State<HardwarePage> {
             ),
           )
         else
-          const StageNote(
-            'Specyfikacja pojawi się po rozpoznaniu modelu: zaloguj się do routera, '
-            'zrób zdjęcie tabliczki znamionowej albo wybierz model ręcznie z bazy poniżej.',
+          StageNote(
+            appManaged != null
+                ? 'Specyfikacja pojawi się po rozpoznaniu modelu: zrób zdjęcie '
+                      'tabliczki znamionowej albo wybierz model ręcznie z bazy '
+                      'poniżej. ${appManaged.explanation}'
+                : 'Specyfikacja pojawi się po rozpoznaniu modelu: zaloguj się do routera, '
+                      'zrób zdjęcie tabliczki znamionowej albo wybierz model ręcznie z bazy poniżej.',
           ),
         const SizedBox(height: 12),
         FilledButton.icon(
@@ -3112,36 +3120,46 @@ class _HardwarePageState extends State<HardwarePage> {
           ),
         ),
         const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: _loggingIn ? null : _loginDialog,
-          icon: _loggingIn
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.lock_open_outlined),
-          label: Text(
-            _loggingIn
-                ? 'Loguję do routera…'
-                : 'Zaloguj się do routera, aby poznać sprzęt',
-          ),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(56),
-            textStyle: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
+        if (appManaged != null)
+          StageNote(
+            'Logowanie przez aplikację ${appManaged.appName}: '
+            '${appManaged.systemName} nie ma panelu WWW, więc nie ma tu '
+            'przycisku logowania do routera. Konfigurację zmienia właściciel '
+            'w aplikacji ${appManaged.appName} na swoim koncie; '
+            'MonterSieci nie loguje się do konta ${appManaged.systemName} klienta.',
+          )
+        else ...[
+          OutlinedButton.icon(
+            onPressed: _loggingIn ? null : _loginDialog,
+            icon: _loggingIn
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.lock_open_outlined),
+            label: Text(
+              _loggingIn
+                  ? 'Loguję do routera…'
+                  : 'Zaloguj się do routera, aby poznać sprzęt',
             ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(56),
+              textStyle: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Opcjonalne. Tylko odczyt sprzętu, hasło nie jest zapisywane.',
-          style: TextStyle(color: muted, fontSize: 13),
-        ),
+          const SizedBox(height: 6),
+          const Text(
+            'Opcjonalne. Tylko odczyt sprzętu, hasło nie jest zapisywane.',
+            style: TextStyle(color: muted, fontSize: 13),
+          ),
+        ],
         const SizedBox(height: 10),
         Row(
           children: [

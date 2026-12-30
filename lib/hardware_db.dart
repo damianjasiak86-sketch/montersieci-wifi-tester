@@ -593,6 +593,68 @@ String? matchManufacturer(String? text) {
   return null;
 }
 
+/// System mesh zarządzany wyłącznie aplikacją producenta, bez panelu WWW
+/// do logowania (np. TP-Link Deco). Dla takich systemów wiersz
+/// „Oprogramowanie” nie pokazuje gołego „nie wykryto”, tylko wyjaśnia,
+/// że logowanie i konfiguracja odbywają się w aplikacji producenta
+/// na koncie właściciela. MonterSieci nie loguje się do tego konta.
+class AppManagedSystem {
+  const AppManagedSystem({required this.systemName, required this.appName});
+
+  /// Nazwa systemu, np. „Deco”.
+  final String systemName;
+
+  /// Nazwa aplikacji producenta, np. „TP-Link Deco”.
+  final String appName;
+
+  String get value => 'zarządzane aplikacją $systemName';
+
+  String get explanation =>
+      '$systemName nie ma panelu WWW. Logowanie i konfiguracja '
+      'odbywają się w aplikacji $appName na koncie właściciela. '
+      'Model wykryto z sieci (UPnP), specyfikacja z bazy offline. '
+      'Aplikacja MonterSieci nie loguje się do konta $systemName klienta.';
+}
+
+/// Rozpoznaje systemy mesh faktycznie zarządzane tylko aplikacją
+/// producenta. Systemy z panelem WWW (ASUS AiMesh, Netgear Orbi)
+/// celowo tu nie trafiają — dla nich logowanie do panelu zostaje.
+AppManagedSystem? appManagedSystem({
+  HardwareSpec? spec,
+  String? manufacturer,
+  String? model,
+}) {
+  final text =
+      '${spec?.displayName ?? ''} ${manufacturer ?? ''} '
+      '${model ?? ''}';
+  final lower = text.toLowerCase();
+  final tokens = lower
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((t) => t.isNotEmpty)
+      .toSet();
+  const decoNodeCodes = {'m4r', 'm5r', 'e4r', 's4r'};
+  if (tokens.contains('deco') ||
+      tokens.intersection(decoNodeCodes).isNotEmpty) {
+    return const AppManagedSystem(systemName: 'Deco', appName: 'TP-Link Deco');
+  }
+  if (lower.contains('nest wifi') || lower.contains('google wifi')) {
+    return const AppManagedSystem(
+      systemName: 'Google Nest Wifi',
+      appName: 'Google Home',
+    );
+  }
+  if (tokens.contains('eero')) {
+    return const AppManagedSystem(systemName: 'eero', appName: 'Amazon eero');
+  }
+  if (lower.contains('mercusys') && tokens.contains('halo')) {
+    return const AppManagedSystem(
+      systemName: 'Mercusys Halo',
+      appName: 'Mercusys',
+    );
+  }
+  return null;
+}
+
 /// Wyszukiwarka modeli w bazie (poprawka ręczna montera).
 List<HardwareSpec> searchHardware(String query) {
   final q = _normalize(query);

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:montersieci_wifi_tester/devices.dart';
 import 'package:montersieci_wifi_tester/main.dart';
 import 'package:montersieci_wifi_tester/hardware_db.dart';
 import 'package:montersieci_wifi_tester/network_info.dart';
@@ -246,4 +247,102 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     },
   );
+
+  test('systemy app-only: Deco tak, Orbi i AiMesh z panelem nie', () {
+    final deco = appManagedSystem(
+      spec: matchHardware('TP-LINK M4R 1.0'),
+      manufacturer: 'TP-LINK',
+      model: 'Deco M4 (M4R 1.0)',
+    );
+    expect(deco?.value, 'zarządzane aplikacją Deco');
+    expect(deco?.explanation, contains('aplikacji TP-Link Deco'));
+    expect(deco?.explanation, contains('nie loguje się do konta Deco'));
+    expect(
+      appManagedSystem(manufacturer: 'Netgear', model: 'Orbi RBK752'),
+      isNull,
+    );
+    expect(
+      appManagedSystem(manufacturer: 'ASUS', model: 'ZenWiFi XD4'),
+      isNull,
+    );
+    expect(
+      appManagedSystem(manufacturer: 'TP-Link', model: 'Archer AX55'),
+      isNull,
+    );
+  });
+
+  testWidgets(
+    'Sprzet: Deco M4 oprogramowanie z aplikacji, bez logowania do panelu',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 3200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('pl.montersieci/network'),
+            (call) async {
+              if (call.method == 'readArpTable') return <Object?>[];
+              return null;
+            },
+          );
+      final gateway = NetworkDevice(ip: '192.168.68.1')
+        ..isGateway = true
+        ..responds = true
+        ..manufacturer = 'TP-LINK'
+        ..modelName = 'M4R 1.0';
+      const network = CurrentNetwork(
+        ssid: 'Dom',
+        bssid: 'aa:bb:cc:dd:ee:03',
+        gateway: '192.168.68.1',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HardwarePage(
+              network: network,
+              scanResult: ScanResult(
+                devices: [gateway],
+                subnetDescription: '192.168.68.0/24',
+                checkedHosts: 254,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('Deco M4 (M4R 1.0)'), findsWidgets);
+      expect(find.text('zarządzane aplikacją Deco'), findsWidgets);
+      expect(find.text('wnioskowane'), findsWidgets);
+      expect(find.textContaining('Deco nie ma panelu WWW'), findsWidgets);
+      expect(
+        find.textContaining('Logowanie przez aplikację TP-Link Deco'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Zaloguj się do routera, aby poznać sprzęt'),
+        findsNothing,
+      );
+      // Pozwol dokonczyc rozpoznawanie panelu (timery).
+      await tester.pump(const Duration(seconds: 10));
+    },
+  );
+
+  testWidgets('Sprzet: zwykly router nadal ma przycisk logowania', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: HardwarePage(network: null, scanResult: null)),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.text('Zaloguj się do routera, aby poznać sprzęt'),
+      findsOneWidget,
+    );
+  });
 }
