@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:montersieci_wifi_tester/devices.dart';
+import 'package:montersieci_wifi_tester/hardware_db.dart';
 import 'package:montersieci_wifi_tester/online_spec.dart';
 
 void main() {
@@ -38,7 +40,9 @@ void main() {
   });
 
   test('strona bez specyfikacji: brak zgadywanych pol', () {
-    final fields = parseSpecPage('<html><body><p>Witaj w sklepie</p></body></html>');
+    final fields = parseSpecPage(
+      '<html><body><p>Witaj w sklepie</p></body></html>',
+    );
     expect(fields, isEmpty);
   });
 
@@ -55,7 +59,102 @@ void main() {
     final back = OnlineSpec.fromJson(spec.toJson());
     expect(back.fields['Generacja WiFi'], 'WiFi 6');
     expect(back.sourceUrl, contains('tp-link.com'));
-    expect(onlineSpecCacheKey('TP-Link', 'Archer AX55'),
-        onlineSpecCacheKey('tp link', 'archer-ax55'));
+    expect(
+      onlineSpecCacheKey('TP-Link', 'Archer AX55'),
+      onlineSpecCacheKey('tp link', 'archer-ax55'),
+    );
+  });
+  test('Deco M4R 1.0 z UPnP mapuje sie na Deco M4 z baza offline', () {
+    expect(matchHardware('TP-LINK M4R 1.0')?.model, 'Deco M4');
+    expect(matchHardware('M4R')?.model, 'Deco M4');
+    expect(matchHardware('Deco M4R')?.wifiGeneration, 'WiFi 5');
+    expect(matchHardware('E4R 1.0')?.model, 'Deco E4');
+    expect(matchHardware('S4R 1.0')?.model, 'Deco S4');
+    final ident = identifyRouter(
+      upnpManufacturer: 'TP-LINK',
+      upnpModel: 'M4R 1.0',
+    );
+    expect(ident.manufacturer, 'TP-Link');
+    expect(ident.model, 'Deco M4 (M4R 1.0)');
+    expect(ident.modelBasis, contains('nazwa handlowa Deco M4'));
+    expect(ident.spec?.bandsAndSpeeds, contains('867 Mb/s'));
+    expect(ident.spec?.ports, contains('2× 1 Gb/s'));
+    expect(ident.spec?.poe, 'brak');
+    expect(ident.spec?.power, '12 V/1,2 A');
+  });
+
+  test('smietnik z ogolnej strony TP-Link jest odrzucany', () {
+    const trash = {
+      'Generacja WiFi': 'WiFi 7',
+      'Pasma i prędkości': 'Archer BE3600',
+      'PoE': 'Deco X50-PoE',
+      'Zasilanie': 'Dla biznesu > Omada > Akcesoria > Zasilanie i PoE',
+    };
+    expect(
+      validateSpecFields(trash, manufacturer: 'TP-Link', model: 'Deco M4'),
+      isEmpty,
+    );
+    const html =
+        '<html><head><title>Do pobrania | TP-Link Polska</title>'
+        '</head><body><nav>WiFi 7 Archer BE3600 Deco X50-PoE</nav>'
+        '<p>Dla biznesu > Omada > Akcesoria > Zasilanie i PoE</p>'
+        '</body></html>';
+    expect(
+      parseSpecPage(
+        html,
+        manufacturer: 'TP-Link',
+        model: 'Deco M4',
+        sourceUrl: 'https://www.tp-link.com/pl/support/download/',
+      ),
+      isEmpty,
+    );
+    expect(
+      isGenericManufacturerPage('https://www.tp-link.com/pl/support/download/'),
+      isTrue,
+    );
+    expect(
+      pageMatchesModel(
+        url: 'https://www.tp-link.com/pl/support/download/',
+        title: 'Do pobrania | TP-Link Polska',
+        manufacturer: 'TP-Link',
+        model: 'Deco M4',
+      ),
+      isFalse,
+    );
+    const cached = OnlineSpec(
+      manufacturer: 'TP-Link',
+      model: 'M4R 1.0',
+      sourceUrl: 'https://www.tp-link.com/pl/support/download/',
+      sourceName: 'Do pobrania | TP-Link Polska',
+      fetchedAt: '2026-12-30',
+      fields: trash,
+      links: ['https://www.tp-link.com/pl/support/download/'],
+    );
+    expect(validatedOnlineSpec(cached), isNull);
+  });
+
+  test('poprawne pola specyfikacji przechodza walidacje', () {
+    final fields = validateSpecFields(
+      const {
+        'Generacja WiFi': 'WiFi 5',
+        'Pasma i prędkości': '2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s',
+        'Porty': '2× 1 Gb/s Ethernet LAN/WAN',
+        'PoE': 'brak',
+        'Zasilanie': '12 V/1,2 A',
+        'Wymiary': '90 × 90 × 190 mm',
+      },
+      manufacturer: 'TP-Link',
+      model: 'Deco M4',
+    );
+    expect(fields.length, 6);
+    expect(
+      pageMatchesModel(
+        url: 'https://www.tp-link.com/pl/home-networking/deco/deco-m4/',
+        title: 'Deco M4 | TP-Link Polska',
+        manufacturer: 'TP-Link',
+        model: 'Deco M4',
+      ),
+      isTrue,
+    );
   });
 }

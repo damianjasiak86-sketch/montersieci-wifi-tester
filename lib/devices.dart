@@ -1818,6 +1818,17 @@ RouterIdentification identifyRouter({
     }
   }
   String? model = spec?.model;
+  // Kod węzła Deco z UPnP (np. „M4R 1.0”) pokazujemy przy nazwie
+  // handlowej: „Deco M4 (M4R 1.0)”, z podstawą rozpoznania.
+  if (spec != null &&
+      upnpModel != null &&
+      upnpModel.trim().isNotEmpty &&
+      upnpModel.trim().toLowerCase() != spec.model.toLowerCase() &&
+      spec.model.toLowerCase().startsWith('deco ')) {
+    model = '${spec.model} (${upnpModel.trim()})';
+    modelBasis = 'model z opisu UPnP bramy, nazwa handlowa ${spec.model}';
+    modelConfidence = 'wysoka';
+  }
   if (model == null &&
       upnpModel != null &&
       upnpModel.trim().isNotEmpty &&
@@ -2025,7 +2036,10 @@ RouterLoginResult? parseLuciStatus(String html) {
 String sanitizeDiagnostic(String? text, {int maxLength = 900}) {
   if (text == null) return '';
   var t = text
-      .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), ' ')
+      .replaceAll(
+        RegExp(r'<script[\s\S]*?</script>', caseSensitive: false),
+        ' ',
+      )
       .replaceAll(RegExp(r'<style[\s\S]*?</style>', caseSensitive: false), ' ')
       .replaceAll(RegExp(r'<[^>]+>'), ' ')
       .replaceAll(
@@ -2095,13 +2109,11 @@ RouterLoginResult? parsePanelPage(String body, {required String basis}) {
   final text = sanitizeDiagnostic(body, maxLength: 20000);
   model ??= extractModelFromText(text)?.model;
   firmware ??= RegExp(
-      r'(?:firmware(?:\s*version)?|wersja oprogramowania|software version)'
-      r'\s*[:\-]?\s*([0-9][0-9A-Za-z.\-]{2,30})',
-      caseSensitive: false,
-    ).firstMatch(text)?.group(1);
-  final extracted = extractModelFromText(
-    '${title ?? ''} ${model ?? ''} $text',
-  );
+    r'(?:firmware(?:\s*version)?|wersja oprogramowania|software version)'
+    r'\s*[:\-]?\s*([0-9][0-9A-Za-z.\-]{2,30})',
+    caseSensitive: false,
+  ).firstMatch(text)?.group(1);
+  final extracted = extractModelFromText('${title ?? ''} ${model ?? ''} $text');
   final spec = matchHardware(
     '${manufacturerField ?? ''} ${model ?? ''} ${title ?? ''} $text',
   );
@@ -2113,8 +2125,7 @@ RouterLoginResult? parsePanelPage(String body, {required String basis}) {
       matchManufacturer('${title ?? ''} $text');
   if (finalModel == null && manufacturer == null) return null;
   // Samo słowo firmware (np. OpenWrt) nie jest modelem sprzętu.
-  final cleanModel =
-      finalModel != null && detectFirmware(finalModel) != null
+  final cleanModel = finalModel != null && detectFirmware(finalModel) != null
       ? null
       : finalModel;
   if (cleanModel == null && manufacturer == null) return null;
@@ -2138,8 +2149,7 @@ RouterLoginResult? parseMikrotikRest(String? resource, String? routerboard) {
     return null;
   }
 
-  final model =
-      field(routerboard, 'model') ?? field(resource, 'board-name');
+  final model = field(routerboard, 'model') ?? field(resource, 'board-name');
   final version = field(resource, 'version');
   if (model == null && version == null) return null;
   return RouterLoginResult(
@@ -2367,8 +2377,7 @@ Future<RouterLoginResult?> _loginMikrotik(
   List<String> diag,
 ) async {
   final client = _localClient();
-  final auth =
-      'Basic ${base64Encode(utf8.encode('$username:$password'))}';
+  final auth = 'Basic ${base64Encode(utf8.encode('$username:$password'))}';
   try {
     for (final scheme in const ['https', 'http']) {
       final resource = await _panelRequest(
@@ -2490,10 +2499,7 @@ Future<RouterLoginResult?> _loginFormPanel(
                   '${Uri.encodeQueryComponent(username)}&'
                   '${Uri.encodeQueryComponent(passField)}='
                   '${Uri.encodeQueryComponent(encodedPass)}',
-              contentType: ContentType(
-                'application',
-                'x-www-form-urlencoded',
-              ),
+              contentType: ContentType('application', 'x-www-form-urlencoded'),
               headers: {
                 if (cookieHeader.isNotEmpty) 'cookie': cookieHeader,
                 'referer': base.toString(),

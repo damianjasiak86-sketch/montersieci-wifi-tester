@@ -10,6 +10,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'hardware_db.dart';
+
 /// Domeny producentów preferowane w wynikach wyszukiwania.
 const manufacturerDomains = [
   'tp-link.com',
@@ -83,10 +85,11 @@ class OnlineSpec {
 }
 
 String onlineSpecCacheKey(String manufacturer, String model) {
-  final norm = '$manufacturer $model'
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]'), '');
-  return 'onlineSpec:$norm';
+  final norm = '$manufacturer $model'.toLowerCase().replaceAll(
+    RegExp(r'[^a-z0-9]'),
+    '',
+  );
+  return 'onlineSpecV2:$norm';
 }
 
 bool isManufacturerUrl(String url) {
@@ -94,9 +97,187 @@ bool isManufacturerUrl(String url) {
   return manufacturerDomains.any((d) => host == d || host.endsWith('.$d'));
 }
 
+String _normModel(String s) =>
+    s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+/// Ogólne strony producenta (pobieranie, kategorie, porównania, listy
+/// produktów) nie są stroną specyfikacji konkretnego modelu.
+bool isGenericManufacturerPage(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null) return true;
+  final path = uri.path.toLowerCase();
+  const generic = [
+    '/support/download',
+    '/support/',
+    '/download',
+    '/compare',
+    '/comparison',
+    '/category',
+    '/categories',
+    '/products',
+    '/product-list',
+    '/all-products',
+    '/search',
+  ];
+  if (generic.any(path.contains)) return true;
+  // Sama strona główna / sekcja bez modelu w ścieżce.
+  final segments = path.split('/').where((e) => e.isNotEmpty).toList();
+  return segments.length <= 1;
+}
+
+/// Czy strona dotyczy dokładnie rozpoznanego modelu: nazwa modelu musi
+/// wystąpić w tytule albo adresie strony. Ogólna strona „Do pobrania”
+/// z menu innych produktów tego warunku nie spełnia.
+bool pageMatchesModel({
+  required String url,
+  required String title,
+  required String manufacturer,
+  required String model,
+}) {
+  if (isGenericManufacturerPage(url)) return false;
+  final modelNorm = _normModel(model);
+  if (modelNorm.length < 3) return false;
+  final titleNorm = _normModel(title);
+  final urlNorm = _normModel(Uri.tryParse(url)?.path ?? url);
+  if (titleNorm.contains(modelNorm) || urlNorm.contains(modelNorm)) {
+    return true;
+  }
+  // Tokeny znaczące modelu (z cyfrą albo dłuższe niż 3 znaki, bez marki):
+  // wszystkie muszą być w tytule/adresie, np. „Deco M4” -> deco + m4.
+  final brandNorm = _normModel(manufacturer);
+  final tokens = model
+      .toLowerCase()
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((t) => t.isNotEmpty && _normModel(t) != brandNorm)
+      .where((t) => t.length >= 3 || RegExp(r'[0-9]').hasMatch(t))
+      .toList();
+  if (tokens.isEmpty) return false;
+  final haystack = '$titleNorm $urlNorm';
+  return tokens.every((t) => haystack.contains(_normModel(t)));
+}
+
+bool _hasBreadcrumb(String v) => v.contains('>') || v.contains('›');
+
+/// Walidacja formatu pól specyfikacji online. Pole, które nie wygląda
+/// jak wartość specyfikacji (nazwa innego modelu, ścieżka menu),
+/// jest odrzucane, a nie pokazywane monterowi.
+Map<String, String> validateSpecFields(
+  Map<String, String> fields, {
+  String manufacturer = '',
+  String model = '',
+}) {
+  final out = <String, String>{};
+  final known = matchHardware('$manufacturer $model');
+  for (final e in fields.entries) {
+    final key = e.key;
+    final value = e.value.trim();
+    if (value.isEmpty || value.length > 220 || _hasBreadcrumb(value)) {
+      continue;
+    }
+    final lower = value.toLowerCase();
+    var ok = false;
+    switch (key) {
+      case 'Generacja WiFi':
+        ok = RegExp(r'^WiFi (4|5|6E|6|7)$').hasMatch(value);
+        // Generacja sprzeczna z bazą offline dla tego modelu = śmietnik
+        // z menu producenta (np. WiFi 7 dla Deco M4).
+        if (ok && known != null && known.wifiGeneration != value) {
+          ok = false;
+        }
+      case 'Pasma i prędkości':
+        ok =
+            RegExp(
+              r'(2[.,]4|5|6)\s*GHz',
+              caseSensitive: false,
+            ).hasMatch(value) &&
+            RegExp(
+              r'\d+\s*(Mb/s|Mbps|Gb/s|Gbps)',
+              caseSensitive: false,
+            ).hasMatch(value);
+      case 'Porty':
+        ok =
+            RegExp(r'\d').hasMatch(value) &&
+            RegExp(
+              r'(LAN|WAN|Ethernet|Gb/s|Gbps|Mb/s|Mbps|port)',
+              caseSensitive: false,
+            ).hasMatch(value);
+      case 'PoE':
+        // Tylko tak/nie/brak/standard; nazwa produktu (Deco X50-PoE)
+        // nie jest wartością PoE.
+        ok =
+            !RegExp(
+              r'\b(deco|archer|orbi|nighthawk|zenwifi)\b',
+              caseSensitive: false,
+            ).hasMatch(value) &&
+            (RegExp(
+                  r'^(poe\s*:\s*)?(brak|nie|tak|yes|no)\b',
+                  caseSensitive: false,
+                ).hasMatch(lower) ||
+                RegExp(
+                  r'802\.3(a[ft]|bt)',
+                  caseSensitive: false,
+                ).hasMatch(value) ||
+                RegExp(
+                  r'(pasywn|passive)',
+                  caseSensitive: false,
+                ).hasMatch(value));
+      case 'Zasilanie':
+        ok = RegExp(r'\d+\s*(V|A|W)\b', caseSensitive: false).hasMatch(value);
+      case 'Wymiary':
+        ok = RegExp(r'\d+\s*[×x]\s*\d+', caseSensitive: false).hasMatch(value);
+      default:
+        ok = false;
+    }
+    if (ok) out[key] = value;
+  }
+  return out;
+}
+
+/// Czyści zapisany cache specyfikacji online po aktualizacji aplikacji.
+/// Zwraca null, gdy cache pochodzi z ogólnej strony producenta albo po
+/// walidacji nie zostaje nic wiarygodnego — taki cache ma zniknąć.
+OnlineSpec? validatedOnlineSpec(OnlineSpec spec) {
+  final links = spec.links.where((l) => !isGenericManufacturerPage(l)).toList();
+  if (spec.hasFields &&
+      !pageMatchesModel(
+        url: spec.sourceUrl,
+        title: spec.sourceName,
+        manufacturer: spec.manufacturer,
+        model: spec.model,
+      )) {
+    return links.isEmpty
+        ? null
+        : OnlineSpec(
+            manufacturer: spec.manufacturer,
+            model: spec.model,
+            sourceUrl: links.first,
+            sourceName: Uri.tryParse(links.first)?.host ?? links.first,
+            fetchedAt: spec.fetchedAt,
+            links: links,
+          );
+  }
+  final fields = validateSpecFields(
+    spec.fields,
+    manufacturer: spec.manufacturer,
+    model: spec.model,
+  );
+  if (fields.isEmpty && links.isEmpty) return null;
+  return OnlineSpec(
+    manufacturer: spec.manufacturer,
+    model: spec.model,
+    sourceUrl: isGenericManufacturerPage(spec.sourceUrl) && links.isNotEmpty
+        ? links.first
+        : spec.sourceUrl,
+    sourceName: spec.sourceName,
+    fetchedAt: spec.fetchedAt,
+    fields: fields,
+    links: links,
+  );
+}
+
 /// Wyciąga linki wyników z HTML wyszukiwarki (DuckDuckGo html / Bing).
 /// Preferuje domeny producentów i strony wyglądające na specyfikację.
-List<String> extractSearchLinks(String html) {
+List<String> extractSearchLinks(String html, {String model = ''}) {
   final urls = <String>{};
   final hrefRe = RegExp(r'href="([^"]+)"', caseSensitive: false);
   for (final m in hrefRe.allMatches(html)) {
@@ -123,7 +304,10 @@ List<String> extractSearchLinks(String html) {
     final lower = u.toLowerCase();
     if (lower.contains('spec')) s += 20;
     if (lower.contains('product')) s += 10;
-    if (lower.contains('support')) s += 5;
+    if (model.isNotEmpty && _normModel(u).contains(_normModel(model))) {
+      s += 50;
+    }
+    if (isGenericManufacturerPage(u)) s -= 80;
     if (lower.endsWith('.pdf')) s -= 30;
     return s;
   }
@@ -135,7 +319,11 @@ List<String> extractSearchLinks(String html) {
 String _stripHtml(String html) {
   var text = html
       .replaceAll(
-        RegExp(r'<script[^>]*>.*?</script>', dotAll: true, caseSensitive: false),
+        RegExp(
+          r'<script[^>]*>.*?</script>',
+          dotAll: true,
+          caseSensitive: false,
+        ),
         ' ',
       )
       .replaceAll(
@@ -179,7 +367,23 @@ String? _firstLine(String text, List<RegExp> patterns, {int maxLen = 160}) {
 
 /// Parsuje stronę specyfikacji producenta do czytelnych pól.
 /// Zwraca tylko pola faktycznie znalezione na stronie.
-Map<String, String> parseSpecPage(String html) {
+Map<String, String> parseSpecPage(
+  String html, {
+  String manufacturer = '',
+  String model = '',
+  String sourceUrl = '',
+}) {
+  // Strona musi dotyczyć dokładnie tego modelu; ogólna strona
+  // producenta z menu innych produktów nie daje specyfikacji.
+  if (model.isNotEmpty &&
+      !pageMatchesModel(
+        url: sourceUrl,
+        title: pageTitle(html),
+        manufacturer: manufacturer,
+        model: model,
+      )) {
+    return const {};
+  }
   final text = _stripHtml(html);
   final fields = <String, String>{};
 
@@ -207,7 +411,10 @@ Map<String, String> parseSpecPage(String html) {
   if (bands != null) fields['Pasma i prędkości'] = bands;
 
   final ports = _firstLine(text, [
-    RegExp(r'(LAN|WAN|Ethernet).*(Gb/s|Gbps|Mb/s|Mbps|port)', caseSensitive: false),
+    RegExp(
+      r'(LAN|WAN|Ethernet).*(Gb/s|Gbps|Mb/s|Mbps|port)',
+      caseSensitive: false,
+    ),
     RegExp(r'\d\s*[×x]\s*(LAN|WAN|Ethernet)', caseSensitive: false),
   ]);
   if (ports != null) fields['Porty'] = ports;
@@ -218,7 +425,10 @@ Map<String, String> parseSpecPage(String html) {
   if (poe != null) fields['PoE'] = poe;
 
   final power = _firstLine(text, [
-    RegExp(r'(zasilanie|power supply|pobór mocy|power consumption)', caseSensitive: false),
+    RegExp(
+      r'(zasilanie|power supply|pobór mocy|power consumption)',
+      caseSensitive: false,
+    ),
   ]);
   if (power != null) fields['Zasilanie'] = power;
 
@@ -228,7 +438,7 @@ Map<String, String> parseSpecPage(String html) {
   ]);
   if (dims != null) fields['Wymiary'] = dims;
 
-  return fields;
+  return validateSpecFields(fields, manufacturer: manufacturer, model: model);
 }
 
 String pageTitle(String html) {
@@ -243,18 +453,16 @@ String pageTitle(String html) {
 
 Future<String?> _fetchText(HttpClient client, Uri uri) async {
   try {
-    final request = await client.getUrl(uri).timeout(
-      const Duration(seconds: 15),
-    );
+    final request = await client
+        .getUrl(uri)
+        .timeout(const Duration(seconds: 15));
     request.headers.set(
       HttpHeaders.userAgentHeader,
       'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
-          '(KHTML, like Gecko) Chrome/120 Mobile Safari/537.36',
+      '(KHTML, like Gecko) Chrome/120 Mobile Safari/537.36',
     );
     request.headers.set(HttpHeaders.acceptLanguageHeader, 'pl,en;q=0.8');
-    final response = await request.close().timeout(
-      const Duration(seconds: 15),
-    );
+    final response = await request.close().timeout(const Duration(seconds: 15));
     if (response.statusCode < 200 || response.statusCode >= 400) return null;
     final bytes = <int>[];
     await for (final chunk in response.timeout(const Duration(seconds: 20))) {
@@ -273,11 +481,10 @@ Future<OnlineSpec?> fetchOnlineSpec({
   required String manufacturer,
   required String model,
 }) async {
-  final client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 12);
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
   try {
     final query = Uri.encodeQueryComponent(
-      '$manufacturer $model specyfikacja producenta',
+      '"$manufacturer $model" specyfikacja dane techniczne producent',
     );
     final searchUrls = [
       Uri.parse('https://html.duckduckgo.com/html/?q=$query'),
@@ -287,23 +494,45 @@ Future<OnlineSpec?> fetchOnlineSpec({
     for (final url in searchUrls) {
       final html = await _fetchText(client, url);
       if (html == null) continue;
-      links = extractSearchLinks(html);
+      links = extractSearchLinks(html, model: model);
       if (links.any(isManufacturerUrl)) break;
     }
     if (links.isEmpty) return null;
 
-    final manufacturerLinks = links.where(isManufacturerUrl).toList();
-    final candidates = (manufacturerLinks.isNotEmpty
-            ? manufacturerLinks
-            : links)
-        .take(3)
+    final manufacturerLinks = links
+        .where(isManufacturerUrl)
+        .where((l) => !isGenericManufacturerPage(l))
         .toList();
+    final candidates =
+        (manufacturerLinks.isNotEmpty
+                ? manufacturerLinks
+                : links.where((l) => !isGenericManufacturerPage(l)).toList())
+            .take(4)
+            .toList();
+    if (candidates.isEmpty) {
+      // Tylko ogólne strony producenta: zwracamy linki, bez pól.
+      final fallback = links.where(isManufacturerUrl).take(3).toList();
+      if (fallback.isEmpty) return null;
+      return OnlineSpec(
+        manufacturer: manufacturer,
+        model: model,
+        sourceUrl: fallback.first,
+        sourceName: Uri.parse(fallback.first).host,
+        fetchedAt: DateTime.now().toIso8601String().substring(0, 10),
+        links: fallback,
+      );
+    }
 
     OnlineSpec? best;
     for (final link in candidates) {
       final html = await _fetchText(client, Uri.parse(link));
       if (html == null) continue;
-      final fields = parseSpecPage(html);
+      final fields = parseSpecPage(
+        html,
+        manufacturer: manufacturer,
+        model: model,
+        sourceUrl: link,
+      );
       final host = Uri.parse(link).host;
       final spec = OnlineSpec(
         manufacturer: manufacturer,

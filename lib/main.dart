@@ -2539,7 +2539,19 @@ class _HardwarePageState extends State<HardwarePage> {
       return;
     }
     try {
-      final spec = OnlineSpec.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      final cached = OnlineSpec.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      );
+      final spec = validatedOnlineSpec(cached);
+      if (spec == null) {
+        // Stary, błędnie pobrany cache (np. śmietnik z ogólnej strony
+        // producenta) unieważniamy, żeby nie wracał na ekran.
+        await LocalStore.set(key, '');
+        return;
+      }
+      if (spec.fields.length != cached.fields.length) {
+        await LocalStore.set(key, jsonEncode(spec.toJson()));
+      }
       if (mounted) setState(() => _onlineSpec = spec);
     } catch (_) {}
   }
@@ -2667,7 +2679,9 @@ class _HardwarePageState extends State<HardwarePage> {
       );
     }
     final headline =
-        spec?.displayName ??
+        (spec != null && model != null && model.contains('(')
+            ? '${spec.manufacturer} $model'
+            : spec?.displayName) ??
         (hasManualText && _loginResult == null
             ? [
                 savedManufacturer,
@@ -2884,6 +2898,14 @@ class _HardwarePageState extends State<HardwarePage> {
                     value: spec.poe ?? 'brak danych',
                     source: DataSource.inferred,
                   ),
+                  if (spec.power != null) ...[
+                    const Divider(height: 1, color: navyBorder),
+                    DataRow(
+                      label: 'Zasilanie',
+                      value: spec.power!,
+                      source: DataSource.inferred,
+                    ),
+                  ],
                   const Divider(height: 1, color: navyBorder),
                   DataRow(
                     label: 'Domyślny adres panelu',

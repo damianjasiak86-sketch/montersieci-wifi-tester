@@ -10,6 +10,7 @@ class HardwareSpec {
     required this.bandsAndSpeeds,
     required this.ports,
     this.poe,
+    this.power,
     required this.defaultPanel,
     required this.manufacturerUrl,
     this.aliases = const [],
@@ -22,6 +23,7 @@ class HardwareSpec {
   final String bandsAndSpeeds;
   final String ports;
   final String? poe;
+  final String? power;
   final String defaultPanel;
   final String manufacturerUrl;
   final List<String> aliases;
@@ -84,9 +86,45 @@ const List<HardwareSpec> hardwareDb = [
     bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), mesh',
     ports: '2× 1 Gb/s (WAN/LAN automatycznie) na węzeł',
     poe: 'brak',
+    power: '12 V/1,2 A',
     defaultPanel: 'aplikacja Deco, zwykle 192.168.68.1',
     manufacturerUrl: 'https://www.tp-link.com/pl/',
-    aliases: ['Deco M4', 'M4R'],
+    aliases: ['Deco M4', 'Deco M4R', 'M4R', 'M4R 1.0'],
+  ),
+
+  HardwareSpec(
+    manufacturer: 'TP-Link',
+    model: 'Deco M5',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 400 Mb/s + 5 GHz do 867 Mb/s (AC1300), mesh',
+    ports: '2× 1 Gb/s (WAN/LAN automatycznie) na węzeł',
+    poe: 'brak',
+    power: '12 V/1,2 A',
+    defaultPanel: 'aplikacja Deco, zwykle 192.168.68.1',
+    manufacturerUrl: 'https://www.tp-link.com/pl/',
+    aliases: ['Deco M5', 'Deco M5R', 'M5R'],
+  ),
+  HardwareSpec(
+    manufacturer: 'TP-Link',
+    model: 'Deco E4',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), mesh',
+    ports: '2× 100 Mb/s (WAN/LAN automatycznie) na węzeł',
+    poe: 'brak',
+    defaultPanel: 'aplikacja Deco, zwykle 192.168.68.1',
+    manufacturerUrl: 'https://www.tp-link.com/pl/',
+    aliases: ['Deco E4', 'Deco E4R', 'E4R'],
+  ),
+  HardwareSpec(
+    manufacturer: 'TP-Link',
+    model: 'Deco S4',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), mesh',
+    ports: '2× 1 Gb/s (WAN/LAN automatycznie) na węzeł',
+    poe: 'brak',
+    defaultPanel: 'aplikacja Deco, zwykle 192.168.68.1',
+    manufacturerUrl: 'https://www.tp-link.com/pl/',
+    aliases: ['Deco S4', 'Deco S4R', 'S4R'],
   ),
   HardwareSpec(
     manufacturer: 'ASUS',
@@ -451,7 +489,10 @@ List<String> _modelVariants(HardwareSpec spec) {
   final bareModel = spec.model.replaceAll(RegExp(r'\([^)]*\)'), '').trim();
   final noVersion = bareModel
       .replaceAll(
-        RegExp(r'\b(v|ver\.?|rev\.?|version)\s*[0-9a-z]+$', caseSensitive: false),
+        RegExp(
+          r'\b(v|ver\.?|rev\.?|version)\s*[0-9a-z]+$',
+          caseSensitive: false,
+        ),
         '',
       )
       .trim();
@@ -471,6 +512,12 @@ List<String> _modelVariants(HardwareSpec spec) {
 HardwareSpec? matchHardware(String? text) {
   if (text == null || text.trim().isEmpty) return null;
   final haystack = _normalizeOcr(text);
+  final tokens = text
+      .toLowerCase()
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((t) => t.isNotEmpty)
+      .map(_foldOcr)
+      .toSet();
   HardwareSpec? best;
   var bestLength = 0;
   for (final spec in hardwareDb) {
@@ -481,9 +528,13 @@ HardwareSpec? matchHardware(String? text) {
     // Porównanie po złożeniu znaków mylonych przez OCR (0/O, 1/I/l, 5/S).
     for (final candidate in _modelVariants(spec)) {
       final needle = _normalizeOcr(candidate);
-      if (needle.length >= 4 &&
-          haystack.contains(needle) &&
-          needle.length > bestLength) {
+      // Krótkie kody węzłów Deco z UPnP (M4R, E4R, S4R) mają tylko
+      // 3 znaki: dopasowujemy je wyłącznie jako osobny token tekstu,
+      // żeby „M4R 1.0” trafiło w Deco M4, a przypadkowy ciąg znaków nie.
+      final matched = needle.length >= 4
+          ? haystack.contains(needle)
+          : needle.length == 3 && tokens.contains(needle);
+      if (matched && needle.length > bestLength) {
         best = spec;
         bestLength = needle.length;
       }
@@ -573,8 +624,11 @@ int _levenshtein(String a, String b) {
     for (var j = 1; j <= b.length; j++) {
       final cost = a[i - 1] == b[j - 1] ? 0 : 1;
       cur.add(
-        [prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost]
-            .reduce((x, y) => x < y ? x : y),
+        [
+          prev[j] + 1,
+          cur[j - 1] + 1,
+          prev[j - 1] + cost,
+        ].reduce((x, y) => x < y ? x : y),
       );
     }
     prev = cur;
@@ -654,7 +708,11 @@ List<OcrCandidate> ocrCandidates(String text) {
 /// Model wyciągnięty z tekstu tabliczki/panelu, także spoza bazy offline.
 /// Monter zatwierdza go jednym dotknięciem; dopiero wtedy zapisujemy.
 class ExtractedModel {
-  const ExtractedModel({this.manufacturer, required this.model, required this.basis});
+  const ExtractedModel({
+    this.manufacturer,
+    required this.model,
+    required this.basis,
+  });
   final String? manufacturer;
   final String model;
   final String basis;
@@ -723,7 +781,14 @@ bool _looksLikeModelToken(String token) {
   if (RegExp(r'^\d+\.\d+').hasMatch(t)) return false;
   if (RegExp(r'\d{7,}').hasMatch(t)) return false;
   const reject = {
-    '80211', '8023', 'ipv4', 'ipv6', 'wpa2', 'wpa3', '2.4ghz', '5ghz',
+    '80211',
+    '8023',
+    'ipv4',
+    'ipv6',
+    'wpa2',
+    'wpa3',
+    '2.4ghz',
+    '5ghz',
   };
   return !reject.contains(t.toLowerCase());
 }
