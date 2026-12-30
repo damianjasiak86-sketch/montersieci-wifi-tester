@@ -1,7 +1,10 @@
 package pl.montersieci.montersieci_wifi_tester
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -83,6 +86,26 @@ class MainActivity : FlutterActivity() {
                     "getNetworkInfo" -> executor.execute {
                         val info = collectNetworkInfo()
                         runOnUiThread { result.success(info) }
+                    }
+                    "scanWifi" -> scanWifi(result)
+                    "copyToAppStorage" -> {
+                        val source = call.argument<String>("sourcePath")
+                        val name = call.argument<String>("name")
+                        executor.execute {
+                            val dest = copyToAppStorage(source, name)
+                            runOnUiThread { result.success(dest) }
+                        }
+                    }
+                    "deleteAppFile" -> {
+                        val path = call.argument<String>("path")
+                        executor.execute {
+                            try {
+                                if (path != null) File(path).delete()
+                            } catch (e: Exception) {
+                                // Plik mógł już zniknąć; usuwanie jest best-effort.
+                            }
+                            runOnUiThread { result.success(null) }
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -311,4 +334,143 @@ class MainActivity : FlutterActivity() {
     private fun intToIp(value: Int): String =
         listOf(value and 0xff, value shr 8 and 0xff, value shr 16 and 0xff, value shr 24 and 0xff)
             .joinToString(".")
+
+    /**
+     * Skan sąsiednich sieci (etap 3): WifiManager.startScan + odbiornik
+     * SCAN_RESULTS_AVAILABLE_ACTION. Wymaga zgody na lokalizację
+     * i włączonej lokalizacji; Android ogranicza częstość skanów
+     * (startScan zwraca false) — wtedy oddajemy wyniki z cache
+     * z flagą throttled, zamiast udawać świeży skan.
+     */
+    private fun scanWifi(result: MethodChannel.Result) {
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val locationGranted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!locationGranted) {
+            ActivityCompat.requestPermissions(
+                this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 42
+            )
+        }
+        @Suppress("DEPRECATION")
+        val wifiEnabled = wifi.isWifiEnabled
+        if (!wifiEnabled || !locationGranted) {
+            result.success(
+                mapOf<String, Any?>(
+                    "results" to scanResultMaps(wifi),
+                    "throttled" to false,
+                    "locationGranted" to locationGranted,
+                    "wifiEnabled" to wifiEnabled
+                )
+            )
+            return
+        }
+        var replied = false
+        fun reply(throttled: Boolean) {
+            if (replied) return
+            replied = true
+            result.success(
+                mapOf<String, Any?>(
+                    "results" to scanResultMaps(wifi),
+                    "throttled" to throttled,
+                    "locationGranted" to true,
+                    "wifiEnabled" to true
+                )
+            )
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                try {
+                    unregisterReceiver(this)
+                } catch (e: Exception) {
+                    // Odbiornik mógł zostać już wyrejestrowany.
+                }
+                val success = intent.getBooleanExtra(
+                    WifiManager.EXTRA_RESULTS_UPDATED, false
+                )
+                reply(throttled = !success)
+            }
+        }
+        try {
+            registerReceiver(
+                receiver,
+                IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
+            )
+        } catch (e: Exception) {
+            reply(throttled = true)
+            return
+        }
+        val started = try {
+            @Suppress("DEPRECATION")
+            wifi.startScan()
+        } catch (e: SecurityException) {
+            false
+        }
+        if (!started) {
+            try {
+                unregisterReceiver(receiver)
+            } catch (e: Exception) {
+                // Jak wyżej.
+            }
+            reply(throttled = true)
+            return
+        }
+        // Zabezpieczenie: gdyby system nie wysłał broadcastu, oddaj cache.
+        android.os.Handler(mainLooper).postDelayed({
+            try {
+                unregisterReceiver(receiver)
+            } catch (e: Exception) {
+                // Jak wyżej.
+            }
+            reply(throttled = true)
+        }, 15000)
+    }
+
+    private fun scanResultMaps(wifi: WifiManager): List<Map<String, Any?>> {
+        return try {
+            @Suppress("DEPRECATION")
+            val results = wifi.scanResults ?: return emptyList()
+            results.map { r ->
+                val map = mutableMapOf<String, Any?>(
+                    "ssid" to r.SSID,
+                    "bssid" to r.BSSID,
+                    "frequencyMhz" to r.frequency,
+                    "rssiDbm" to r.level,
+                    "capabilities" to r.capabilities,
+                    // channelWidth: 0=20, 1=40, 2=80, 3=160, 4=80+80 MHz.
+                    "channelWidthMhz" to when (r.channelWidth) {
+                        0 -> 20
+                        1 -> 40
+                        2 -> 80
+                        3 -> 160
+                        4 -> 160
+                        else -> null
+                    }
+                )
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val std = r.wifiStandard
+                    if (std > 0) map["wifiStandard"] = std
+                }
+                map
+            }
+        } catch (e: SecurityException) {
+            emptyList()
+        }
+    }
+
+    /** Kopiuje zdjęcie planu do pamięci aplikacji (filesDir/plany). */
+    private fun copyToAppStorage(source: String?, name: String?): String? {
+        if (source == null || name == null) return null
+        return try {
+            val dir = File(filesDir, "plany")
+            if (!dir.exists()) dir.mkdirs()
+            val dest = File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+            File(source).inputStream().use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+            dest.absolutePath
+        } catch (e: Exception) {
+            null
+        }
+    }
 }

@@ -1,0 +1,389 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:montersieci_wifi_tester/score.dart';
+import 'package:montersieci_wifi_tester/survey.dart';
+import 'package:montersieci_wifi_tester/survey_page.dart';
+
+MeasurePoint point({
+  String id = 'p',
+  double? x,
+  double? y,
+  int? rssi,
+  String? room,
+  String? ssid = 'Klient',
+  String? bssid,
+  double? ping,
+}) => MeasurePoint(
+  id: id,
+  time: DateTime(2026, 12, 30, 20),
+  x: x,
+  y: y,
+  rssiDbm: rssi,
+  roomName: room,
+  ssid: ssid,
+  bssid: bssid,
+  pingMs: ping,
+  jitterMs: ping == null ? null : 1,
+  lossPercent: ping == null ? null : 0,
+);
+
+NearbyNetwork nearby({
+  String? ssid = 'Sasiad',
+  String bssid = 'aa:bb:cc:dd:ee:01',
+  int freq = 2412,
+  int rssi = -55,
+  int? width = 20,
+  String? capabilities = '[WPA2-PSK-CCMP][ESS]',
+  int? standard,
+}) => NearbyNetwork(
+  ssid: ssid,
+  bssid: bssid,
+  frequencyMhz: freq,
+  rssiDbm: rssi,
+  channelWidthMhz: width,
+  capabilities: capabilities,
+  wifiStandard: standard,
+);
+
+void main() {
+  group('progi i mapa cieplna IDW', () {
+    test('progi -60/-75 dBm', () {
+      expect(rssiClass(-50), RssiClass.good);
+      expect(rssiClass(-60), RssiClass.good);
+      expect(rssiClass(-61), RssiClass.medium);
+      expect(rssiClass(-75), RssiClass.medium);
+      expect(rssiClass(-76), RssiClass.dead);
+    });
+
+    test('IDW bez punktow z pozycja zwraca null', () {
+      expect(idwRssi(const [], 0.5, 0.5), isNull);
+      expect(idwRssi([point(rssi: -50)], 0.5, 0.5), isNull);
+      expect(idwRssi([point(x: 0.5, y: 0.5)], 0.5, 0.5), isNull);
+    });
+
+    test('IDW w punkcie pomiarowym zwraca jego wartosc', () {
+      final points = [
+        point(id: 'a', x: 0.1, y: 0.1, rssi: -45),
+        point(id: 'b', x: 0.9, y: 0.9, rssi: -85),
+      ];
+      expect(idwRssi(points, 0.1, 0.1), -45);
+      expect(idwRssi(points, 0.9, 0.9), -85);
+    });
+
+    test('IDW w polowie drogi daje srednia, blizej silniejszego rosnie', () {
+      final points = [
+        point(id: 'a', x: 0, y: 0.5, rssi: -40),
+        point(id: 'b', x: 1, y: 0.5, rssi: -80),
+      ];
+      expect(idwRssi(points, 0.5, 0.5), closeTo(-60, 0.01));
+      expect(idwRssi(points, 0.25, 0.5), greaterThan(-60));
+      expect(idwRssi(points, 0.75, 0.5), lessThan(-60));
+    });
+  });
+
+  group('skladnik zasiegu', () {
+    test('bez punktow brak pomiaru', () {
+      expect(coverageFromPoints(const []), isNull);
+      expect(coverageFromPoints([point()]), isNull);
+    });
+
+    test('udzial dobrych/srednich/martwych i najslabszy', () {
+      final result = coverageFromPoints([
+        point(id: 'a', rssi: -50, room: 'Salon'),
+        point(id: 'b', rssi: -55, room: 'Kuchnia'),
+        point(id: 'c', rssi: -70, room: 'Sypialnia'),
+        point(id: 'd', rssi: -82, room: 'Piwnica'),
+      ])!;
+      expect(result.good, 2);
+      expect(result.medium, 1);
+      expect(result.dead, 1);
+      expect(result.weakestDbm, -82);
+      expect(result.weakestRoom, 'Piwnica');
+      // (100+100+55+10)/4 = 66,25 minus 5 za najslabszy < -80 = 61.
+      expect(result.score, 61);
+      expect(result.basis, 'rssi');
+    });
+
+    test('wszystkie dobre daja 100', () {
+      final result = coverageFromPoints([
+        point(id: 'a', rssi: -45),
+        point(id: 'b', rssi: -58),
+      ])!;
+      expect(result.score, 100);
+    });
+
+    test('iOS bez RSSI: zasieg z jakosci polaczenia punktow', () {
+      final result = coverageFromPoints([
+        point(id: 'a', ping: 3),
+        point(id: 'b', ping: 30),
+      ])!;
+      expect(result.basis, 'jakosc');
+      expect(result.pointCount, 2);
+      expect(result.score, lessThan(100));
+      expect(result.score, greaterThan(50));
+    });
+
+    test('zalecenie AP tylko przy slabych punktach, jako wnioskowane', () {
+      expect(apRecommendation([point(rssi: -50)]), isNull);
+      final text = apRecommendation([
+        point(id: 'a', rssi: -50, room: 'Salon'),
+        point(id: 'b', rssi: -84, room: 'Sypialnia'),
+      ])!;
+      expect(text, contains('Sypialnia'));
+      expect(text, contains('martwa strefa'));
+      expect(text, contains('ponowny pomiar'));
+    });
+
+    test('wynik pomieszczenia per pokoj', () {
+      final points = [
+        point(id: 'a', rssi: -50, room: 'Salon'),
+        point(id: 'b', rssi: -72, room: 'Salon'),
+      ];
+      final result = roomResult('Salon', points);
+      expect(result.pointCount, 2);
+      expect(result.bestDbm, -50);
+      expect(result.weakestDbm, -72);
+      expect(roomResult('Kuchnia', points).label, 'brak punktów');
+    });
+  });
+
+  group('widok mesh: grupowanie BSSID', () {
+    test('kilka BSSID tej samej SSID, koncowka i propozycja pokoju', () {
+      final nodes = groupMeshNodes(
+        ssid: 'Klient',
+        nearby: [
+          nearby(
+            ssid: 'Klient',
+            bssid: 'aa:bb:cc:dd:ee:01',
+            freq: 2437,
+            rssi: -60,
+          ),
+          nearby(
+            ssid: 'Klient',
+            bssid: 'aa:bb:cc:dd:ee:02',
+            freq: 5180,
+            rssi: -48,
+          ),
+          nearby(ssid: 'Inna', bssid: 'aa:bb:cc:dd:ee:03', rssi: -40),
+        ],
+        points: [
+          point(id: 'a', rssi: -44, room: 'Salon', bssid: 'aa:bb:cc:dd:ee:02'),
+          point(
+            id: 'b',
+            rssi: -70,
+            room: 'Kuchnia',
+            bssid: 'aa:bb:cc:dd:ee:02',
+          ),
+          point(id: 'c', rssi: -52, room: 'Biuro', bssid: 'aa:bb:cc:dd:ff:09'),
+        ],
+      );
+      expect(nodes, hasLength(3));
+      final strongest = nodes.first;
+      expect(strongest.bssid, 'aa:bb:cc:dd:ee:02');
+      expect(strongest.suffix, '…:EE:02');
+      expect(strongest.suggestedRoom, 'Salon');
+      expect(strongest.pointCount, 2);
+      expect(strongest.bands, contains('5 GHz'));
+      // BSSID tylko z punktu (poza skanem) tez jest wezlem widoku.
+      expect(nodes.map((n) => n.bssid), contains('aa:bb:cc:dd:ff:09'));
+    });
+
+    test('bez SSID brak wezlow', () {
+      expect(
+        groupMeshNodes(ssid: null, nearby: const [], points: const []),
+        isEmpty,
+      );
+    });
+  });
+
+  group('sasiednie sieci i kanaly', () {
+    test('zabezpieczenia z capabilities', () {
+      expect(securityFromCapabilities('[WPA2-PSK-CCMP][ESS]'), 'WPA2');
+      expect(securityFromCapabilities('[WPA3-SAE-CCMP][ESS]'), 'WPA3');
+      expect(
+        securityFromCapabilities('[WPA2-PSK-CCMP][WPA3-SAE-CCMP][ESS]'),
+        'WPA2/WPA3',
+      );
+      expect(securityFromCapabilities('[WEP][ESS]'), 'WEP');
+      expect(securityFromCapabilities('[ESS]'), 'Otwarta');
+      expect(securityFromCapabilities(null), isNull);
+    });
+
+    test('skladnik kanalow bez skanu to brak pomiaru', () {
+      expect(
+        channelScore(
+          nearby: const [],
+          ownSsid: 'Klient',
+          ownFrequencyMhz: 2437,
+        ),
+        isNull,
+      );
+      expect(
+        channelScore(
+          nearby: [nearby()],
+          ownSsid: 'Klient',
+          ownFrequencyMhz: null,
+        ),
+        isNull,
+      );
+    });
+
+    test('silny sasiad na tym samym kanale obniza skladnik', () {
+      final clean = channelScore(
+        nearby: [nearby(freq: 2462, rssi: -50)], // kanal 11
+        ownSsid: 'Klient',
+        ownFrequencyMhz: 2412, // kanal 1
+      )!;
+      final crowded = channelScore(
+        nearby: [nearby(freq: 2412, rssi: -50)],
+        ownSsid: 'Klient',
+        ownFrequencyMhz: 2412,
+      )!;
+      expect(clean, 100);
+      expect(crowded, lessThan(70));
+    });
+
+    test('wlasna SSID nie jest sasiadem', () {
+      final score = channelScore(
+        nearby: [nearby(ssid: 'Klient', freq: 2412, rssi: -40)],
+        ownSsid: 'Klient',
+        ownFrequencyMhz: 2412,
+      )!;
+      expect(score, 100);
+    });
+
+    test('rekomendacja 2,4 GHz omija zajete 1 i 6, wybiera 11', () {
+      final rec = recommendChannel(
+        nearby: [
+          nearby(bssid: 'aa:bb:cc:dd:ee:01', freq: 2412, rssi: -45),
+          nearby(bssid: 'aa:bb:cc:dd:ee:02', freq: 2437, rssi: -50),
+        ],
+        ownSsid: 'Klient',
+        ownFrequencyMhz: 2412,
+      )!;
+      expect(rec.channel, 11);
+      expect(rec.currentChannel, 1);
+      expect(rec.improves, isTrue);
+      expect(rec.text, contains('Wnioskowana rekomendacja'));
+    });
+
+    test('rekomendacja 5 GHz: czysty kanal bez DFS przy remisie', () {
+      final rec = recommendChannel(
+        nearby: [nearby(freq: 5180, rssi: -45)], // kanal 36 zajety
+        ownSsid: 'Klient',
+        ownFrequencyMhz: 5180,
+      )!;
+      expect(rec.channel, 40);
+      expect(rec.improves, isTrue);
+    });
+
+    test('dobry biezacy kanal nie wymusza zmiany', () {
+      final rec = recommendChannel(
+        nearby: [nearby(freq: 2412, rssi: -80)],
+        ownSsid: 'Klient',
+        ownFrequencyMhz: 2462, // kanal 11, czysty
+      )!;
+      expect(rec.channel, 11);
+      expect(rec.improves, isFalse);
+    });
+  });
+
+  group('ocena pelna i wstepna', () {
+    ScoreComponent comp(String id, int w, int? s) => ScoreComponent(
+      id: id,
+      name: id,
+      description: '',
+      weightPercent: w,
+      score: s,
+    );
+
+    test('punkty bez bramy/DNS nadal wstepna bez liczby', () {
+      final score = NetworkScore(
+        isIos: false,
+        components: [comp('coverage', 35, 80), comp('quality', 20, 90)],
+      );
+      expect(score.isPreliminary, isTrue);
+      expect(score.total, isNull);
+    });
+
+    test('punkty i brama/DNS daja pelna ocene', () {
+      final score = NetworkScore(
+        isIos: false,
+        components: [
+          comp('coverage', 35, 80),
+          comp('quality', 20, 90),
+          comp('gatewayDns', 15, 100),
+        ],
+      );
+      expect(score.isPreliminary, isFalse);
+      expect(score.total, isNotNull);
+    });
+  });
+
+  test('pomiar JSON roundtrip: pokoje, punkty, skan, wezly', () {
+    final survey = Survey(
+      id: 's1',
+      client: 'Kowalski',
+      address: 'ul. Testowa 1',
+      note: 'dom',
+      createdAt: DateTime(2026, 12, 30, 19, 30),
+      planKind: PlanKind.photo,
+      meshView: true,
+      rooms: const [
+        Room(id: 'r1', name: 'Salon', x: 0.1, y: 0.1, w: 0.4, h: 0.5),
+      ],
+      points: [point(id: 'p1', x: 0.2, y: 0.3, rssi: -52, room: 'Salon')],
+      photoPath: '/plany/plan-s1.jpg',
+      nearby: [nearby()],
+      nearbyScannedAt: DateTime(2026, 12, 30, 20),
+      meshNodeRooms: {'aa:bb:cc:dd:ee:01': 'Salon'},
+    );
+    final restored = Survey.fromJson(
+      jsonDecode(jsonEncode(survey.toJson())) as Map<String, dynamic>,
+    );
+    expect(restored.title, 'Kowalski');
+    expect(restored.planKind, PlanKind.photo);
+    expect(restored.meshView, isTrue);
+    expect(restored.rooms.single.name, 'Salon');
+    expect(restored.points.single.rssiDbm, -52);
+    expect(restored.points.single.x, 0.2);
+    expect(restored.photoPath, '/plany/plan-s1.jpg');
+    expect(restored.nearby.single.ssid, 'Sasiad');
+    expect(restored.meshNodeRooms['aa:bb:cc:dd:ee:01'], 'Salon');
+  });
+
+  testWidgets('historia pomiarow: pusty stan i nowy pomiar', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('pl.montersieci/network'),
+          (call) async => null,
+        );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SurveyPage(
+            surveys: const [],
+            network: null,
+            onSurveysChanged: (_) {},
+            onRefreshNetwork: () async {},
+            onShowScore: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Pomiar zasięgu'), findsOneWidget);
+    expect(find.text('Nowy pomiar'), findsOneWidget);
+    expect(find.text('Historia pomiarów'), findsOneWidget);
+    expect(find.textContaining('Brak pomiarów'), findsOneWidget);
+    await tester.tap(find.text('Nowy pomiar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Klient / obiekt (opcjonalnie)'), findsOneWidget);
+    expect(find.text('Rysunek pomieszczeń'), findsOneWidget);
+    expect(find.text('Zdjęcie planu'), findsOneWidget);
+    expect(find.text('Lista pomieszczeń'), findsOneWidget);
+  });
+}

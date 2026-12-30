@@ -44,10 +44,18 @@ class NetworkScore {
   final List<ScoreComponent> components;
   final bool isIos;
 
-  /// Pełna ocena tylko, gdy zasięg został zmierzony punktami.
-  /// W etapie 1 punktów jeszcze nie ma, więc zawsze wstępna.
-  bool get isPreliminary =>
-      components.firstWhere((c) => c.id == 'coverage').score == null;
+  /// Pełna ocena dopiero po punktach zasięgu i teście bramy/DNS.
+  /// Bez punktów albo bez bramy/DNS ocena jest wstępna i bez liczby.
+  bool get isPreliminary {
+    int? scoreOf(String id) {
+      for (final c in components) {
+        if (c.id == id) return c.score;
+      }
+      return null;
+    }
+
+    return scoreOf('coverage') == null || scoreOf('gatewayDns') == null;
+  }
 
   /// Średnia ważona; null przy ocenie wstępnej (nie pokazujemy liczby).
   int? get total {

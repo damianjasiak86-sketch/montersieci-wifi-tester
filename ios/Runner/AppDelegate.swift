@@ -44,11 +44,46 @@ import UIKit
       case "setMulticastLock":
         // iOS nie wymaga multicast lock; zgoda na siec lokalna wystarcza.
         result(nil)
+      case "copyToAppStorage":
+        // Zdjecie planu pomiaru (etap 3) do Documents aplikacji.
+        let args = call.arguments as? [String: Any]
+        let source = args?["sourcePath"] as? String
+        let name = args?["name"] as? String
+        result(self?.copyToAppStorage(source: source, name: name))
+      case "deleteAppFile":
+        let args = call.arguments as? [String: Any]
+        if let path = args?["path"] as? String {
+          try? FileManager.default.removeItem(atPath: path)
+        }
+        result(nil)
       case "getNetworkInfo":
         self?.collectNetworkInfo(result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
+    }
+  }
+
+  private func copyToAppStorage(source: String?, name: String?) -> String? {
+    guard let source = source, let name = name,
+      let docs = FileManager.default.urls(
+        for: .documentDirectory, in: .userDomainMask
+      ).first
+    else { return nil }
+    let dir = docs.appendingPathComponent("plany", isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(
+        at: dir, withIntermediateDirectories: true)
+      let safeName = name.replacingOccurrences(
+        of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
+      let dest = dir.appendingPathComponent(safeName)
+      if FileManager.default.fileExists(atPath: dest.path) {
+        try FileManager.default.removeItem(at: dest)
+      }
+      try FileManager.default.copyItem(atPath: source, toPath: dest.path)
+      return dest.path
+    } catch {
+      return nil
     }
   }
 

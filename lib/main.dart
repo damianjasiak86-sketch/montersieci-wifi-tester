@@ -12,6 +12,8 @@ import 'hardware_db.dart';
 import 'network_info.dart';
 import 'online_spec.dart';
 import 'router_identity.dart';
+import 'survey.dart';
+import 'survey_page.dart';
 
 import 'package:url_launcher/url_launcher.dart';
 
@@ -221,6 +223,7 @@ class _HomeShellState extends State<HomeShell> {
   bool _initialLoading = true;
   bool _splashFinished = false;
   ScanResult? _scanResult;
+  List<Survey> _surveys = [];
   final _service = NetworkService();
 
   @override
@@ -228,6 +231,9 @@ class _HomeShellState extends State<HomeShell> {
     super.initState();
     _refresh();
     _maybeShowIosNotice();
+    SurveyStore.load().then((surveys) {
+      if (mounted) setState(() => _surveys = surveys);
+    });
   }
 
   Future<void> _maybeShowIosNotice() async {
@@ -296,10 +302,23 @@ class _HomeShellState extends State<HomeShell> {
         network: _network,
         loading: _loading,
         scanResult: _scanResult,
+        surveys: _surveys,
         onRefresh: _refresh,
         onNewSurvey: () => setState(() => _tab = 1),
       ),
-      const SurveyPage(),
+      SurveyPage(
+        surveys: _surveys,
+        network: _network,
+        onSurveysChanged: (surveys) {
+          setState(() => _surveys = surveys);
+          SurveyStore.save(surveys);
+        },
+        onRefreshNetwork: _refresh,
+        onShowScore: (score) => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => ScoreDetailPage(score: score)),
+        ),
+      ),
       DevicesPage(
         network: _network,
         scanResult: _scanResult,
@@ -377,7 +396,7 @@ class _HomeShellState extends State<HomeShell> {
           // Monter przełącza się między routerami przy otwartej aplikacji.
           // Wejście na Urządzenia/Sprzęt odczytuje sieć od nowa, żeby
           // rozpoznanie dotyczyło bieżącego routera, a nie poprzedniego.
-          if (i == 2 || i == 3) _refresh();
+          if (i == 1 || i == 2 || i == 3) _refresh();
         },
         destinations: const [
           NavigationDestination(
@@ -544,6 +563,7 @@ class StartPage extends StatelessWidget {
     required this.network,
     required this.loading,
     required this.scanResult,
+    required this.surveys,
     required this.onRefresh,
     required this.onNewSurvey,
   });
@@ -551,8 +571,72 @@ class StartPage extends StatelessWidget {
   final CurrentNetwork? network;
   final bool loading;
   final ScanResult? scanResult;
+
+  /// Pomiary zasięgu z zakładki Pomiar; najnowszy z punktami dla
+  /// bieżącej sieci zasila składnik zasięgu (i kanałów po skanie).
+  final List<Survey> surveys;
   final Future<void> Function() onRefresh;
   final VoidCallback onNewSurvey;
+
+  /// Ocena z punktami najnowszego pomiaru tej sieci (etap 3).
+  /// Bez punktów zasięgu ocena jest wstępna i bez liczby.
+  NetworkScore? _scoreFor(CurrentNetwork? net) {
+    if (net == null) return null;
+    Survey? survey;
+    for (final candidate in surveys) {
+      if (candidate.points.isEmpty) continue;
+      if (net.ssid != null &&
+          candidate.ssid != null &&
+          candidate.ssid != net.ssid) {
+        continue;
+      }
+      survey = candidate;
+      break;
+    }
+    final coverage = survey == null ? null : coverageFromPoints(survey.points);
+    final channel = (survey == null || Platform.isIOS)
+        ? null
+        : channelScore(
+            nearby: survey.nearby,
+            ownSsid: net.ssid,
+            ownFrequencyMhz: net.frequencyMhz,
+          );
+    final recommendation = survey == null
+        ? null
+        : recommendChannel(
+            nearby: survey.nearby,
+            ownSsid: net.ssid,
+            ownFrequencyMhz: net.frequencyMhz,
+          );
+    return net.buildScore(
+      devicesScore: scanResult?.reachabilityScore,
+      devicesDetail: scanResult == null
+          ? null
+          : 'Skan urządzeń: znaleziono '
+                '${scanResult!.devices.length}, '
+                'odpowiada '
+                '${scanResult!.devices.where((d) => d.responds).length}. '
+                'Lista z telefonu montera; uśpione '
+                'albo w innej podsieci/VLAN mogą '
+                'się nie pokazać.',
+      coverageScore: coverage?.score,
+      coverageDetail: coverage == null
+          ? null
+          : '${coverage.detail} Pomiar: ${survey!.title} '
+                '(${formatDateTime(survey.createdAt)}).',
+      coverageRecommendation: survey == null
+          ? null
+          : apRecommendation(survey.points),
+      channelScoreValue: channel,
+      channelDetail: channel == null
+          ? null
+          : 'Skan sąsiednich sieci z pomiaru „${survey!.title}” '
+                '(${survey.nearby.length} sieci, wnioskowane).',
+      channelRecommendation: recommendation?.improves == true
+          ? recommendation!.text
+          : null,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -625,7 +709,7 @@ class StartPage extends StatelessWidget {
               ),
             )
           else ...[
-            _signalSection(net),
+            _signalSection(net, _scoreFor(net)),
             const SizedBox(height: 16),
             GridView.count(
               crossAxisCount: 2,
@@ -751,20 +835,7 @@ class StartPage extends StatelessWidget {
                 : () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => ScoreDetailPage(
-                        score: net.buildScore(
-                          devicesScore: scanResult?.reachabilityScore,
-                          devicesDetail: scanResult == null
-                              ? null
-                              : 'Skan urządzeń: znaleziono '
-                                    '${scanResult!.devices.length}, '
-                                    'odpowiada '
-                                    '${scanResult!.devices.where((d) => d.responds).length}. '
-                                    'Lista z telefonu montera; uśpione '
-                                    'albo w innej podsieci/VLAN mogą '
-                                    'się nie pokazać.',
-                        ),
-                      ),
+                      builder: (_) => ScoreDetailPage(score: _scoreFor(net)!),
                     ),
                   ),
             child: const Padding(
@@ -817,7 +888,7 @@ class StartPage extends StatelessWidget {
     );
   }
 
-  Widget _signalSection(CurrentNetwork net) {
+  Widget _signalSection(CurrentNetwork net, NetworkScore? score) {
     final rssi = net.rssiDbm;
     final fraction = rssi == null
         ? 0.0
@@ -882,19 +953,25 @@ class StartPage extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 16),
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    'Ocena wstępna',
-                    style: TextStyle(color: muted, fontSize: 14),
+                    score?.total != null ? 'Ocena sieci' : 'Ocena wstępna',
+                    style: const TextStyle(color: muted, fontSize: 14),
                   ),
-                  SizedBox(height: 6),
+                  const SizedBox(height: 6),
                   Text(
-                    'brak punktów pomiaru',
+                    score?.total != null
+                        ? '${score!.total}/100 · ${score.totalLabel}'
+                        : 'brak punktów pomiaru',
                     textAlign: TextAlign.end,
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: score?.total != null ? 22 : 16,
+                      fontWeight: FontWeight.w800,
+                      color: score?.total != null ? green : null,
+                    ),
                   ),
                 ],
               ),
@@ -1221,89 +1298,6 @@ class StageNote extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class SurveyPage extends StatefulWidget {
-  const SurveyPage({super.key});
-
-  @override
-  State<SurveyPage> createState() => _SurveyPageState();
-}
-
-class _SurveyPageState extends State<SurveyPage> {
-  bool _meshView = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(14),
-      children: [
-        const Text(
-          'Pomiar zasięgu',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Jeden pomiar naraz. Porównanie stanu obecnego i po poprawie '
-          'zestawia raport po badaniu.',
-          style: TextStyle(color: muted),
-        ),
-        const SizedBox(height: 12),
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, label: Text('Jeden router')),
-            ButtonSegment(value: true, label: Text('Sieć mesh (widok)')),
-          ],
-          selected: {_meshView},
-          onSelectionChanged: (s) => setState(() => _meshView = s.first),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _meshView
-                      ? 'Widok mesh bez połączenia z systemem mesh'
-                      : 'Jeden router, bez mesh',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _meshView
-                      ? 'Aplikacja wykryje kilka punktów o tej samej nazwie sieci, '
-                            'pokaże mapę całej sieci albo osobno każdy węzeł '
-                            '(Węzeł 1/2/3, pomieszczenie do zatwierdzenia). '
-                            'Połączenie z systemem mesh wejdzie w późniejszej wersji.'
-                      : 'Jedna mapa zasięgu: zielony dobry, żółty średni, '
-                            'czerwony martwa strefa. Urządzenia na planie pinezką '
-                            'ręczną montera.',
-                  style: const TextStyle(color: muted),
-                ),
-                const SizedBox(height: 12),
-                const StageNote(
-                  'Etap 3 budowy: rzut rysowany palcem, zdjęcie planu albo lista '
-                  'pomieszczeń, punkty pomiarowe i mapa cieplna. '
-                  'W etapie 1 ten ekran jest szkieletem i nie udaje pomiaru.',
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: null,
-                  icon: const Icon(Icons.add_location_alt_outlined),
-                  label: const Text('Punkt pomiarowy tutaj (etap 3)'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(50),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

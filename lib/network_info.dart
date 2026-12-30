@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/services.dart';
 
 import 'score.dart';
+import 'survey.dart';
 
 /// Dane bieżącej sieci odczytane natywnie:
 /// Android: WifiManager + ConnectivityManager (LinkProperties),
@@ -76,7 +77,16 @@ class CurrentNetwork {
     );
   }
 
-  NetworkScore buildScore({int? devicesScore, String? devicesDetail}) {
+  NetworkScore buildScore({
+    int? devicesScore,
+    String? devicesDetail,
+    int? coverageScore,
+    String? coverageDetail,
+    String? coverageRecommendation,
+    int? channelScoreValue,
+    String? channelDetail,
+    String? channelRecommendation,
+  }) {
     final w = scoreWeights(isIos: isIos);
     final quality = qualityScore(
       pingMs: pingMs,
@@ -99,9 +109,16 @@ class CurrentNetwork {
               'Czy WiFi dociera do każdego pomieszczenia i gdzie są martwe strefy. '
               'Najważniejszy składnik, bo to on decyduje, czy klient ma zasięg tam, gdzie go potrzebuje.',
           weightPercent: w['coverage']!,
+          score: coverageScore,
+          source: coverageScore == null
+              ? DataSource.noMeasurement
+              : DataSource.measured,
           detail:
-              'Brak punktów pomiarowych. Pomiar zasięgu wejdzie w etapie 3.',
-          recommendation: 'Przejdź obiekt i postaw punkty pomiarowe.',
+              coverageDetail ??
+              'Brak punktów pomiarowych. Dodaj punkty w zakładce Pomiar.',
+          recommendation:
+              coverageRecommendation ??
+              'Przejdź obiekt i postaw punkty pomiarowe.',
         ),
         ScoreComponent(
           id: 'quality',
@@ -142,7 +159,14 @@ class CurrentNetwork {
                 'Czy sąsiednie sieci nie pracują na tym samym kanale i czy kanał '
                 'oraz jego szerokość są dobrze dobrane.',
             weightPercent: w['channel']!,
-            detail: 'Analiza sąsiednich sieci wejdzie z pomiarem zasięgu w etapie 3.',
+            score: channelScoreValue,
+            source: channelScoreValue == null
+                ? DataSource.noMeasurement
+                : DataSource.inferred,
+            detail:
+                channelDetail ??
+                'Brak skanu sąsiednich sieci. Uruchom skan w zakładce Pomiar.',
+            recommendation: channelRecommendation,
           ),
         ScoreComponent(
           id: 'security',
@@ -184,6 +208,26 @@ class CurrentNetwork {
   }
 }
 
+/// Wynik skanu sąsiednich sieci (Android). Na iOS skan jest niedostępny
+/// systemowo i UI pokazuje to wprost, bez wywoływania kanału.
+class WifiScanResult {
+  const WifiScanResult({
+    this.networks = const [],
+    this.throttled = false,
+    this.locationGranted = true,
+    this.wifiEnabled = true,
+    this.error,
+  });
+
+  final List<NearbyNetwork> networks;
+
+  /// Android ogranicza częstość skanów; wtedy wyniki mogą być z cache.
+  final bool throttled;
+  final bool locationGranted;
+  final bool wifiEnabled;
+  final String? error;
+}
+
 class NetworkService {
   static const _channel = MethodChannel('pl.montersieci/network');
 
@@ -201,6 +245,57 @@ class NetworkService {
     } catch (e) {
       return CurrentNetwork(error: 'Nie udało się odczytać sieci: $e');
     }
+  }
+
+  /// Skan sąsiednich sieci przez WifiManager (tylko Android, wymaga
+  /// zgody na lokalizację i włączonej lokalizacji w systemie).
+  Future<WifiScanResult> scanWifi() async {
+    try {
+      final map = await _channel
+          .invokeMapMethod<dynamic, dynamic>('scanWifi')
+          .timeout(const Duration(seconds: 25));
+      if (map == null) {
+        return const WifiScanResult(error: 'Brak wyników skanu z systemu.');
+      }
+      final raw = map['results'] as List<dynamic>? ?? const [];
+      final networks =
+          raw
+              .whereType<Map<dynamic, dynamic>>()
+              .map(NearbyNetwork.fromMap)
+              .where((n) => n.bssid.isNotEmpty && n.frequencyMhz > 0)
+              .toList()
+            ..sort((a, b) => b.rssiDbm.compareTo(a.rssiDbm));
+      return WifiScanResult(
+        networks: networks,
+        throttled: map['throttled'] as bool? ?? false,
+        locationGranted: map['locationGranted'] as bool? ?? true,
+        wifiEnabled: map['wifiEnabled'] as bool? ?? true,
+        error: map['error'] as String?,
+      );
+    } on PlatformException catch (e) {
+      return WifiScanResult(error: e.message ?? e.code);
+    } catch (e) {
+      return WifiScanResult(error: 'Nie udało się wykonać skanu: $e');
+    }
+  }
+
+  /// Kopiuje plik (zdjęcie planu) do pamięci aplikacji i zwraca nową
+  /// ścieżkę. Dane zostają na telefonie.
+  Future<String?> copyToAppStorage(String sourcePath, String name) async {
+    try {
+      return await _channel.invokeMethod<String>('copyToAppStorage', {
+        'sourcePath': sourcePath,
+        'name': name,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> deleteAppFile(String path) async {
+    try {
+      await _channel.invokeMethod<void>('deleteAppFile', {'path': path});
+    } catch (_) {}
   }
 
   /// true tylko przy pierwszym uruchomieniu (komunikat iOS).
