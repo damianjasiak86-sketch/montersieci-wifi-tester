@@ -1932,6 +1932,8 @@ class _HardwarePageState extends State<HardwarePage> {
   String? _checkedGateway;
   HardwareSpec? _manualSpec;
   String _manualQuery = '';
+  final _manualSearchCtrl = TextEditingController();
+  bool _searchSubmitted = false;
   final _manualManufacturerCtrl = TextEditingController();
   final _manualModelCtrl = TextEditingController();
   String _manualManufacturer = '';
@@ -1988,6 +1990,14 @@ class _HardwarePageState extends State<HardwarePage> {
   }
 
   @override
+  void dispose() {
+    _manualManufacturerCtrl.dispose();
+    _manualModelCtrl.dispose();
+    _manualSearchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
     _identityFingerprint = routerIdentityOf(widget.network).fingerprint;
@@ -1995,13 +2005,15 @@ class _HardwarePageState extends State<HardwarePage> {
     // Baza sprzętu: najpierw ostatnia pobrana z cache, potem sprawdzenie
     // aktualizacji z internetu co najwyżej raz na dobę. Bez internetu
     // aplikacja działa dalej na bazie z cache albo wbudowanej.
-    loadCachedHardwareDb().then((_) {
-      if (mounted) setState(() {});
-      return maybeUpdateHardwareDb();
-    }).then((result) {
-      if (!mounted || result == null) return;
-      setState(() => _dbMessage = result.message);
-    });
+    loadCachedHardwareDb()
+        .then((_) {
+          if (mounted) setState(() {});
+          return maybeUpdateHardwareDb();
+        })
+        .then((result) {
+          if (!mounted || result == null) return;
+          setState(() => _dbMessage = result.message);
+        });
     // Rozpoznanie bramy od razu po wejściu na ekran, bez dodatkowego
     // dotknięcia: panel WWW (z przekierowaniami) + baner SSH.
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkPanel());
@@ -2141,8 +2153,13 @@ class _HardwarePageState extends State<HardwarePage> {
     setState(() {
       _manualManufacturer = _manualManufacturerCtrl.text.trim();
       _manualModelText = _manualModelCtrl.text.trim();
+      // Model spoza bazy też ma się pokazać na karcie sprzętu:
+      // poprzedni wybór z bazy nie może go przykrywać.
+      _manualSpec = matchHardware('$_manualManufacturer $_manualModelText');
       _hideSavedRouter = false;
       _loginError = null;
+      _onlineSpec = null;
+      _onlineForKey = null;
     });
     await _saveRouterRecord(source: 'wpisane ręcznie przez montera');
   }
@@ -2185,74 +2202,18 @@ class _HardwarePageState extends State<HardwarePage> {
   }
 
   Future<void> _loginDialog() async {
-    final gatewayCtrl = TextEditingController(
-      text: widget.network?.gateway ?? '',
-    );
-    final userCtrl = TextEditingController(text: 'root');
-    final passCtrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Zaloguj się do routera'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Tylko odczyt informacji o sprzęcie. Nic nie zmieniamy '
-                'w konfiguracji routera. Hasło nie jest zapisywane, nie '
-                'trafia do raportu ani chmury, a sesja jest zamykana '
-                'po odczycie.',
-                style: TextStyle(color: muted, fontSize: 13, height: 1.35),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: gatewayCtrl,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                  labelText: 'Adres bramy',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: userCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Login',
-                  helperText: 'OpenWrt: zwykle root',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: passCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Hasło do routera',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Anuluj'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Zaloguj i odczytaj sprzęt'),
-          ),
-        ],
-      ),
-    );
-    final gateway = gatewayCtrl.text.trim();
-    final username = userCtrl.text.trim();
-    final password = passCtrl.text;
-    passCtrl.clear();
-    if (confirmed != true || !mounted) return;
+    // Kontrolery należą do dialogu (StatefulWidget) i są zwalniane
+    // w jego dispose(), nie w trakcie animacji zamykania.
+    final credentials =
+        await showDialog<({String gateway, String username, String password})>(
+          context: context,
+          builder: (_) =>
+              _RouterLoginDialog(initialGateway: widget.network?.gateway ?? ''),
+        );
+    if (credentials == null || !mounted) return;
+    final gateway = credentials.gateway;
+    final username = credentials.username;
+    final password = credentials.password;
     final identity = _identity;
     final generation = ++_loginGeneration;
     // Zawsze czytaj bieżący router od nowa: poprzedni wynik logowania
@@ -2543,6 +2504,56 @@ class _HardwarePageState extends State<HardwarePage> {
       _onlineForKey = null;
     });
     await _saveRouterRecord(source: source);
+  }
+
+  /// Przycisk „Szukaj” przy ręcznym wpisywaniu modelu: uaktywnia
+  /// szukanie w bazie (działa też na żywo podczas pisania) i chowa
+  /// klawiaturę, żeby wyniki było widać.
+  void _submitModelSearch() {
+    setState(() {
+      _manualQuery = _manualSearchCtrl.text.trim();
+      _searchSubmitted = true;
+    });
+    FocusScope.of(context).unfocus();
+  }
+
+  /// Zapisuje wpisany model spoza bazy jako model routera, bez
+  /// specyfikacji. Model pokazuje się na karcie sprzętu i zostaje
+  /// zapisany dla bieżącej sieci.
+  Future<void> _saveSearchedModel(String query) async {
+    final manufacturer = _manualManufacturerCtrl.text.trim().isNotEmpty
+        ? _manualManufacturerCtrl.text.trim()
+        : (matchManufacturer(query) ?? '');
+    var model = _manualModelCtrl.text.trim();
+    if (model.isEmpty) {
+      model = query;
+      if (manufacturer.isNotEmpty &&
+          model.toLowerCase().startsWith(manufacturer.toLowerCase())) {
+        model = model.substring(manufacturer.length).trim();
+      }
+    }
+    setState(() {
+      _manualManufacturer = manufacturer;
+      _manualModelText = model;
+      _manualManufacturerCtrl.text = manufacturer;
+      _manualModelCtrl.text = model;
+      _manualSpec = matchHardware('$manufacturer $model');
+      _hideSavedRouter = false;
+      _loginError = null;
+      _onlineSpec = null;
+      _onlineForKey = null;
+    });
+    await _saveRouterRecord(
+      source: 'wpisane ręcznie przez montera, model spoza bazy sprzętu',
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Zapisano model: ${[manufacturer, model].where((e) => e.isNotEmpty).join(' ')}',
+        ),
+      ),
+    );
   }
 
   Future<void> _loadOnlineCache(String manufacturer, String model) async {
@@ -2999,8 +3010,7 @@ class _HardwarePageState extends State<HardwarePage> {
                     label: 'Strona producenta',
                     value: spec.manufacturerUrl,
                     source: DataSource.inferred,
-                    detail:
-                        'dane producentów, $activeHardwareDbDescription',
+                    detail: 'dane producentów, $activeHardwareDbDescription',
                   ),
                 ],
               ),
@@ -3378,13 +3388,44 @@ class _HardwarePageState extends State<HardwarePage> {
           style: TextStyle(color: muted, fontSize: 14),
         ),
         const SizedBox(height: 10),
-        TextField(
-          onChanged: (value) => setState(() => _manualQuery = value),
-          decoration: InputDecoration(
-            hintText: 'Szukaj modelu, np. Archer, Deco, FRITZ, hAP',
-            prefixIcon: const Icon(Icons.search),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _manualSearchCtrl,
+                onChanged: (value) => setState(() {
+                  _manualQuery = value;
+                  _searchSubmitted = false;
+                }),
+                onSubmitted: (_) => _submitModelSearch(),
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  labelText: 'Model routera',
+                  hintText: 'np. Archer AX55, RT-AX58U, Deco M4, Cisco RV340',
+                  prefixIcon: const Icon(Icons.search),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            FilledButton.icon(
+              onPressed: _submitModelSearch,
+              icon: const Icon(Icons.search),
+              label: const Text('Szukaj'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(112, 56),
+                backgroundColor: cyan,
+                foregroundColor: const Color(0xFF04263B),
+                textStyle: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 14),
         const Text(
@@ -3434,23 +3475,206 @@ class _HardwarePageState extends State<HardwarePage> {
               minimumSize: const Size.fromHeight(48),
             ),
           ),
-        for (final candidate in searchHardware(_manualQuery).take(12))
-          ListTile(
-            dense: true,
-            leading: Icon(
-              savedSpec?.displayName == candidate.displayName
-                  ? Icons.check_circle
-                  : Icons.router_outlined,
-              color: savedSpec?.displayName == candidate.displayName
-                  ? green
-                  : muted,
+        Builder(
+          builder: (context) {
+            final results = searchHardware(_manualQuery);
+            final query = _manualQuery.trim();
+            if (query.isNotEmpty && results.isEmpty) {
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Modelu „$query” nie ma w bazie sprzętu '
+                        '(${activeHardwareDb.length} modeli).',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Możesz pobrać specyfikację online ze strony '
+                        'producenta albo zapisać ten model ręcznie bez '
+                        'specyfikacji — pokaże się na karcie sprzętu.',
+                        style: TextStyle(color: muted, height: 1.35),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: _onlineBusy
+                            ? null
+                            : () async {
+                                await _saveSearchedModel(query);
+                                if (!mounted) return;
+                                await _fetchOnline(
+                                  _manualManufacturer,
+                                  _manualModelText,
+                                );
+                              },
+                        icon: const Icon(Icons.cloud_download_outlined),
+                        label: const Text('Pobierz specyfikację online'),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52),
+                          backgroundColor: cyan,
+                          foregroundColor: const Color(0xFF04263B),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () => _saveSearchedModel(query),
+                        icon: const Icon(Icons.save_outlined),
+                        label: const Text(
+                          'Zapisz ten model ręcznie bez specyfikacji',
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (query.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      _searchSubmitted
+                          ? 'Znaleziono w bazie: ${results.length}'
+                          : 'Pasujące modele: ${results.length}',
+                      style: const TextStyle(
+                        color: muted,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                for (final candidate in results.take(30))
+                  ListTile(
+                    dense: true,
+                    leading: Icon(
+                      savedSpec?.displayName == candidate.displayName
+                          ? Icons.check_circle
+                          : Icons.router_outlined,
+                      color: savedSpec?.displayName == candidate.displayName
+                          ? green
+                          : muted,
+                    ),
+                    title: Text(candidate.displayName),
+                    subtitle: Text(
+                      '${candidate.wifiGeneration} · ${candidate.bandsAndSpeeds}',
+                    ),
+                    onTap: () => _chooseManual(candidate),
+                  ),
+                if (results.length > 30)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Pokazuję pierwsze 30 wyników — dopisz więcej '
+                      'znaków modelu i dotknij Szukaj.',
+                      style: TextStyle(color: muted, fontSize: 13),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Dialog logowania do routera. Kontrolery żyją w dialogu i są
+/// zwalniane w dispose(); hasło wraca tylko do wywołującego odczytu
+/// i nie jest zapisywane.
+class _RouterLoginDialog extends StatefulWidget {
+  const _RouterLoginDialog({required this.initialGateway});
+  final String initialGateway;
+  @override
+  State<_RouterLoginDialog> createState() => _RouterLoginDialogState();
+}
+
+class _RouterLoginDialogState extends State<_RouterLoginDialog> {
+  late final _gatewayCtrl = TextEditingController(text: widget.initialGateway);
+  final _userCtrl = TextEditingController(text: 'root');
+  final _passCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _gatewayCtrl.dispose();
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.pop(context, (
+      gateway: _gatewayCtrl.text.trim(),
+      username: _userCtrl.text.trim(),
+      password: _passCtrl.text,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Zaloguj się do routera'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Tylko odczyt informacji o sprzęcie. Nic nie zmieniamy '
+              'w konfiguracji routera. Hasło nie jest zapisywane, nie '
+              'trafia do raportu ani chmury, a sesja jest zamykana '
+              'po odczycie.',
+              style: TextStyle(color: muted, fontSize: 13, height: 1.35),
             ),
-            title: Text(candidate.displayName),
-            subtitle: Text(
-              '${candidate.wifiGeneration} · ${candidate.bandsAndSpeeds}',
+            const SizedBox(height: 14),
+            TextField(
+              controller: _gatewayCtrl,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'Adres bramy',
+                border: OutlineInputBorder(),
+              ),
             ),
-            onTap: () => _chooseManual(candidate),
-          ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _userCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Login',
+                helperText: 'OpenWrt: zwykle root',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _passCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Hasło do routera',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Anuluj'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Zaloguj i odczytaj sprzęt'),
+        ),
       ],
     );
   }

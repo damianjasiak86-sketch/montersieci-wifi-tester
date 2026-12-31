@@ -390,6 +390,136 @@ class _SurveyFormDialogState extends State<_SurveyFormDialog> {
   }
 }
 
+/// Dialog nazwy pomieszczenia. Kontroler żyje i umiera razem
+/// z dialogiem, więc animacja zamykania nie używa zwolnionego pola.
+class _RoomNameDialog extends StatefulWidget {
+  const _RoomNameDialog({required this.title, this.initial = ''});
+  final String title;
+  final String initial;
+  @override
+  State<_RoomNameDialog> createState() => _RoomNameDialogState();
+}
+
+class _RoomNameDialogState extends State<_RoomNameDialog> {
+  late final _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.pop(context, _controller.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(
+          labelText: 'Nazwa pomieszczenia',
+          hintText: 'np. Salon, Sypialnia, Kuchnia',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Anuluj'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Zapisz')),
+      ],
+    );
+  }
+}
+
+/// Szczegóły punktu pomiarowego z notatką. Kontroler notatki należy
+/// do dialogu, zwracana jest akcja i treść notatki.
+class _PointDetailDialog extends StatefulWidget {
+  const _PointDetailDialog({required this.point});
+  final MeasurePoint point;
+  @override
+  State<_PointDetailDialog> createState() => _PointDetailDialogState();
+}
+
+class _PointDetailDialogState extends State<_PointDetailDialog> {
+  late final _noteController = TextEditingController(
+    text: widget.point.note ?? '',
+  );
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.point;
+    return AlertDialog(
+      title: Text(p.roomName ?? 'Punkt pomiarowy'),
+      content: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Czas: ${formatDateTime(p.time)}'),
+            Text('Źródło danych: ${p.source.label}'),
+            if (p.ssid != null) Text('Sieć: ${p.ssid}'),
+            if (p.bssid != null) Text('BSSID: ${p.bssid}'),
+            Text(
+              p.rssiDbm != null
+                  ? 'Siła sygnału: ${p.rssiDbm} dBm '
+                        '(${rssiClassLabel(rssiClass(p.rssiDbm!))})'
+                  : 'Siła sygnału: niedostępna na tej platformie',
+            ),
+            if (p.band != null) Text('Pasmo: ${p.band}'),
+            if (p.channel != null) Text('Kanał: ${p.channel}'),
+            if (p.linkSpeedMbps != null)
+              Text('Prędkość łącza: ${p.linkSpeedMbps} Mb/s'),
+            if (p.pingMs != null)
+              Text('Ping do bramy: ${p.pingMs!.toStringAsFixed(0)} ms'),
+            if (p.jitterMs != null)
+              Text('Jitter: ${p.jitterMs!.toStringAsFixed(0)} ms'),
+            if (p.lossPercent != null)
+              Text('Utrata pakietów: ${p.lossPercent!.toStringAsFixed(0)}%'),
+            if (p.gateway != null) Text('Brama: ${p.gateway}'),
+            if (p.dnsServers.isNotEmpty)
+              Text('DNS: ${p.dnsServers.join(', ')}'),
+            if (p.security != null) Text('Zabezpieczenia: ${p.security}'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _noteController,
+              decoration: const InputDecoration(labelText: 'Notatka do punktu'),
+              maxLines: 2,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, (action: 'delete', note: '')),
+          child: const Text('Usuń punkt'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Zamknij'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, (
+            action: 'save',
+            note: _noteController.text.trim(),
+          )),
+          child: const Text('Zapisz notatkę'),
+        ),
+      ],
+    );
+  }
+}
+
 enum _PlanMode { point, room }
 
 class SurveyDetailPage extends StatefulWidget {
@@ -569,32 +699,15 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
   }
 
   Future<String?> _askName(String title, {String initial = ''}) async {
-    final controller = TextEditingController(text: initial);
+    // Dialog jest osobnym StatefulWidgetem i sam zwalnia kontroler
+    // w dispose(). Wcześniej kontroler był zwalniany zaraz po
+    // powrocie z showDialog, gdy animacja zamykania dialogu jeszcze
+    // używała pola tekstowego — to dawało czerwony ekran
+    // „_dependents.isEmpty is not true” po wpisaniu nazwy pomieszczenia.
     final result = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Nazwa pomieszczenia',
-            hintText: 'np. Salon, Sypialnia, Kuchnia',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Anuluj'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Zapisz'),
-          ),
-        ],
-      ),
+      builder: (_) => _RoomNameDialog(title: title, initial: initial),
     );
-    controller.dispose();
     return (result == null || result.isEmpty) ? null : result;
   }
 
@@ -1605,78 +1718,24 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
   }
 
   Future<void> _pointDetail(MeasurePoint p) async {
-    final noteController = TextEditingController(text: p.note ?? '');
-    final action = await showDialog<String>(
+    // Jak przy nazwie pomieszczenia: kontroler notatki należy do
+    // dialogu (StatefulWidget), nie jest zwalniany w trakcie animacji
+    // zamykania.
+    final result = await showDialog<({String action, String note})>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(p.roomName ?? 'Punkt pomiarowy'),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Czas: ${formatDateTime(p.time)}'),
-              Text('Źródło danych: ${p.source.label}'),
-              if (p.ssid != null) Text('Sieć: ${p.ssid}'),
-              if (p.bssid != null) Text('BSSID: ${p.bssid}'),
-              Text(
-                p.rssiDbm != null
-                    ? 'Siła sygnału: ${p.rssiDbm} dBm '
-                          '(${rssiClassLabel(rssiClass(p.rssiDbm!))})'
-                    : 'Siła sygnału: niedostępna na tej platformie',
-              ),
-              if (p.band != null) Text('Pasmo: ${p.band}'),
-              if (p.channel != null) Text('Kanał: ${p.channel}'),
-              if (p.linkSpeedMbps != null)
-                Text('Prędkość łącza: ${p.linkSpeedMbps} Mb/s'),
-              if (p.pingMs != null)
-                Text('Ping do bramy: ${p.pingMs!.toStringAsFixed(0)} ms'),
-              if (p.jitterMs != null)
-                Text('Jitter: ${p.jitterMs!.toStringAsFixed(0)} ms'),
-              if (p.lossPercent != null)
-                Text('Utrata pakietów: ${p.lossPercent!.toStringAsFixed(0)}%'),
-              if (p.gateway != null) Text('Brama: ${p.gateway}'),
-              if (p.dnsServers.isNotEmpty)
-                Text('DNS: ${p.dnsServers.join(', ')}'),
-              if (p.security != null) Text('Zabezpieczenia: ${p.security}'),
-              const SizedBox(height: 12),
-              TextField(
-                controller: noteController,
-                decoration: const InputDecoration(
-                  labelText: 'Notatka do punktu',
-                ),
-                maxLines: 2,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'delete'),
-            child: const Text('Usuń punkt'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Zamknij'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, 'save'),
-            child: const Text('Zapisz notatkę'),
-          ),
-        ],
-      ),
+      builder: (_) => _PointDetailDialog(point: p),
     );
-    if (action == 'delete') {
+    if (result == null || !mounted) return;
+    if (result.action == 'delete') {
       survey.points.removeWhere((e) => e.id == p.id);
       _save();
-    } else if (action == 'save') {
+    } else if (result.action == 'save') {
       final i = survey.points.indexWhere((e) => e.id == p.id);
       if (i >= 0) {
-        survey.points[i] = p.copyWith(note: noteController.text.trim());
+        survey.points[i] = p.copyWith(note: result.note);
         _save();
       }
     }
-    noteController.dispose();
   }
 
   NetworkScore _buildScore() {

@@ -94,16 +94,10 @@ void main() {
     test('odrzuca model bez wymaganych pól i duplikaty', () {
       final bad = jsonDecode(bundleJson()) as Map<String, dynamic>;
       (bad['models'] as List).first.remove('model');
-      expect(
-        () => parseHardwareDbJson(jsonEncode(bad)),
-        throwsFormatException,
-      );
+      expect(() => parseHardwareDbJson(jsonEncode(bad)), throwsFormatException);
       final dup = jsonDecode(bundleJson()) as Map<String, dynamic>;
       (dup['models'] as List)[1] = (dup['models'] as List).first;
-      expect(
-        () => parseHardwareDbJson(jsonEncode(dup)),
-        throwsFormatException,
-      );
+      expect(() => parseHardwareDbJson(jsonEncode(dup)), throwsFormatException);
     });
 
     test('wbudowana baza przechodzi własną walidację JSON', () {
@@ -118,8 +112,46 @@ void main() {
       expect(parsed.models.length, hardwareDb.length);
       expect(
         parsed.models.where((e) => e.manufacturer == 'ASUS').length,
-        greaterThanOrEqualTo(30),
+        greaterThanOrEqualTo(40),
       );
+    });
+
+    test('baza ma Cisco i innych producentow swiatowych', () {
+      expect(hardwareDb.length, greaterThanOrEqualTo(250));
+      for (final brand in [
+        'Cisco',
+        'Cisco Meraki',
+        'Aruba',
+        'Ruckus',
+        'Fortinet',
+        'Teltonika',
+        'TP-Link',
+        'Netgear',
+        'D-Link',
+        'Linksys',
+        'Mercusys',
+        'Xiaomi',
+        'Huawei',
+        'FRITZ!',
+        'MikroTik',
+        'Ubiquiti',
+      ]) {
+        expect(
+          hardwareDb.where((e) => e.manufacturer == brand).length,
+          greaterThanOrEqualTo(3),
+          reason: brand,
+        );
+      }
+      expect(matchHardware('Cisco RV340')?.model, 'RV340');
+      expect(matchHardware('Meraki MR46')?.manufacturer, 'Cisco Meraki');
+    });
+
+    test('wyszukiwarka odporna na zapis i czesciowa nazwe', () {
+      expect(searchHardware('asus rt ax58u').first.model, 'RT-AX58U');
+      expect(searchHardware('RTAX58U').first.model, 'RT-AX58U');
+      expect(searchHardware('cisco rv340').first.model, 'RV340');
+      expect(searchHardware('archer ax').length, greaterThan(3));
+      expect(searchHardware('model-ktorego-nie-ma-xyz'), isEmpty);
     });
   });
 }

@@ -386,4 +386,68 @@ void main() {
     expect(find.text('Zdjęcie planu'), findsOneWidget);
     expect(find.text('Lista pomieszczeń'), findsOneWidget);
   });
+
+  testWidgets('nazwa pomieszczenia: dodanie, edycja i anulowanie bez bledu', (
+    tester,
+  ) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('pl.montersieci/network'),
+          (call) async => null,
+        );
+    tester.view.physicalSize = const Size(900, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final survey = Survey(
+      id: 's-room',
+      client: 'Test',
+      createdAt: DateTime(2026, 12, 31),
+      planKind: PlanKind.list,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SurveyDetailPage(
+          survey: survey,
+          network: null,
+          onChanged: (_) {},
+          onRefreshNetwork: () async {},
+          onShowScore: (_) {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('Dodaj pomieszczenie'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Dodaj pomieszczenie'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Salon');
+    await tester.tap(find.text('Zapisz'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(survey.rooms.single.name, 'Salon');
+    expect(find.text('Salon'), findsWidgets);
+
+    // Anulowanie nie dodaje pomieszczenia i nie rzuca wyjątku.
+    await tester.tap(find.text('Dodaj pomieszczenie'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Kuchnia');
+    await tester.tap(find.text('Anuluj'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(survey.rooms.length, 1);
+
+    // Edycja nazwy przez opcje pomieszczenia.
+    await tester.tap(find.byTooltip('Opcje pomieszczenia').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Zmień nazwę'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Pokój dzienny');
+    await tester.tap(find.text('Zapisz'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(survey.rooms.single.name, 'Pokój dzienny');
+  });
 }

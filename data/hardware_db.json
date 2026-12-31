@@ -1,5 +1,5 @@
 {
-  "version": 20261231,
+  "version": 20261232,
   "date": "2026-12-31",
   "models": [
     {
@@ -977,6 +977,2592 @@
       "aliases": [
         "RT-AC68U",
         "AC68U"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer AX10",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 1201 Mb/s (AX1500)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer AX10"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer AX20",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer AX20"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer AX23",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer AX23"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer AX50",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer AX50"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer AX72",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer AX72"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer AX73",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer AX73"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer AX90",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s + 5 GHz do 4804 Mb/s (AX6600)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer AX90"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer C80",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 867 Mb/s (AC1900)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer C80"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer C86",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer C86"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer A6",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer A6"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer AX12",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 1201 Mb/s (AX1500)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer AX12"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer AX53",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer AX53"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer AXE75",
+      "wifiGeneration": "WiFi 6E",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s + 6 GHz do 2402 Mb/s (AXE5400)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer AXE75"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Deco X20",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800), mesh",
+      "ports": "2× 1 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Deco X20"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Deco X60",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), mesh",
+      "ports": "2× 1 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Deco X60"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Deco X90",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s + 5 GHz do 4804 Mb/s (AX6600), mesh",
+      "ports": "1× 2,5 Gb/s, 1× 1 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Deco X90"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Deco XE75",
+      "wifiGeneration": "WiFi 6E",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s + 6 GHz do 2402 Mb/s (AXE5400), mesh",
+      "ports": "3× 1 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Deco XE75"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Deco BE65",
+      "wifiGeneration": "WiFi 7",
+      "bandsAndSpeeds": "2,4 GHz do 688 Mb/s + 5 GHz do 4320 Mb/s + 6 GHz do 5760 Mb/s (BE11000), mesh",
+      "ports": "4× 2,5 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Deco BE65"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "RE305",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "1× LAN 100 Mb/s, wzmacniacz",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "RE305"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "RE450",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)",
+      "ports": "1× LAN 1 Gb/s, wzmacniacz",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "RE450"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "RE650",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 800 Mb/s + 5 GHz do 1733 Mb/s (AC2600)",
+      "ports": "1× LAN 1 Gb/s, wzmacniacz",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "RE650"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "TL-WR841N",
+      "wifiGeneration": "WiFi 4",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s",
+      "ports": "4× LAN 100 Mb/s, 1× WAN 100 Mb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "TL-WR841N",
+        "WR841N"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "TL-MR6400",
+      "wifiGeneration": "WiFi 4",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s, LTE",
+      "ports": "3× LAN 100 Mb/s, 1× LAN/WAN 100 Mb/s, SIM",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "TL-MR6400",
+        "MR6400"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC1200G+",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 2.0",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC1200G+",
+        "AC1200G+"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC1300G+",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 400 Mb/s + 5 GHz do 867 Mb/s (AC1300)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC1300G+",
+        "AC1300G+"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX1800U",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX1800U",
+        "AX1800U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX3000",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.1",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX3000"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX5400",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX5400"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "TUF-AX4200",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 3603 Mb/s (AX4200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "TUF-AX4200",
+        "TUF-AX4200"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX59U",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX59U",
+        "AX59U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-BE92U",
+      "wifiGeneration": "WiFi 7",
+      "bandsAndSpeeds": "2,4 GHz do 1032 Mb/s + 5 GHz do 2882 Mb/s + 6 GHz do 5764 Mb/s (BE9700)",
+      "ports": "1× 10 Gb/s, 1× 2,5 Gb/s, 3× LAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-BE92U",
+        "BE92U"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "R6120",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "R6120",
+        "R6120"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "R6700",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "R6700",
+        "R6700"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "R7000",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 1300 Mb/s (AC1900)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "R7000",
+        "R7000"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "Nighthawk RAX10",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "Nighthawk RAX10",
+        "RAX10"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "Nighthawk RAX20",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "Nighthawk RAX20",
+        "RAX20"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "Nighthawk RAX40",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "Nighthawk RAX40",
+        "RAX40"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "Nighthawk RAX80",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 1200 Mb/s + 5 GHz do 4800 Mb/s (AX6000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "Nighthawk RAX80",
+        "RAX80"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "Orbi RBK353",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800), mesh",
+      "ports": "router: 1× WAN 1 Gb/s, 1× LAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "Orbi RBK353",
+        "RBK353",
+        "RBR350"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "Orbi RBK753",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 600 + 5 GHz do 1200 + 5 GHz do 2400 Mb/s (AX4200), mesh",
+      "ports": "router: 3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "Orbi RBK753",
+        "RBK753",
+        "RBR750"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "Orbi RBK852",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 1200 + 5 GHz do 2400 + 5 GHz do 2400 Mb/s (AX6000), mesh",
+      "ports": "router: 1× WAN 2,5 Gb/s, 3× LAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "Orbi RBK852",
+        "RBK852",
+        "RBR850"
+      ]
+    },
+    {
+      "manufacturer": "D-Link",
+      "model": "DIR-615",
+      "wifiGeneration": "WiFi 4",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s",
+      "ports": "4× LAN 100 Mb/s, 1× WAN 100 Mb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1",
+      "manufacturerUrl": "https://www.dlink.com/pl/pl",
+      "aliases": [
+        "DIR-615"
+      ]
+    },
+    {
+      "manufacturer": "D-Link",
+      "model": "DIR-842",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1",
+      "manufacturerUrl": "https://www.dlink.com/pl/pl",
+      "aliases": [
+        "DIR-842"
+      ]
+    },
+    {
+      "manufacturer": "D-Link",
+      "model": "DIR-878",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 1300 Mb/s (AC1900)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1",
+      "manufacturerUrl": "https://www.dlink.com/pl/pl",
+      "aliases": [
+        "DIR-878"
+      ]
+    },
+    {
+      "manufacturer": "D-Link",
+      "model": "DIR-882",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 800 Mb/s + 5 GHz do 1733 Mb/s (AC2600)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1",
+      "manufacturerUrl": "https://www.dlink.com/pl/pl",
+      "aliases": [
+        "DIR-882"
+      ]
+    },
+    {
+      "manufacturer": "D-Link",
+      "model": "DIR-X1860",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1",
+      "manufacturerUrl": "https://www.dlink.com/pl/pl",
+      "aliases": [
+        "DIR-X1860"
+      ]
+    },
+    {
+      "manufacturer": "D-Link",
+      "model": "DIR-X3000",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1",
+      "manufacturerUrl": "https://www.dlink.com/pl/pl",
+      "aliases": [
+        "DIR-X3000"
+      ]
+    },
+    {
+      "manufacturer": "D-Link",
+      "model": "DAP-1620",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "1× LAN 100 Mb/s, wzmacniacz/punkt dostępowy",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1",
+      "manufacturerUrl": "https://www.dlink.com/pl/pl",
+      "aliases": [
+        "DAP-1620"
+      ]
+    },
+    {
+      "manufacturer": "D-Link",
+      "model": "DAP-2610",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "1× 1 Gb/s, punkt dostępowy",
+      "poe": "802.3af PoE",
+      "defaultPanel": "192.168.0.1",
+      "manufacturerUrl": "https://www.dlink.com/pl/pl",
+      "aliases": [
+        "DAP-2610"
+      ]
+    },
+    {
+      "manufacturer": "Linksys",
+      "model": "EA7300",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.linksys.com/",
+      "aliases": [
+        "EA7300"
+      ]
+    },
+    {
+      "manufacturer": "Linksys",
+      "model": "EA7500",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 1300 Mb/s (AC1900)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.linksys.com/",
+      "aliases": [
+        "EA7500"
+      ]
+    },
+    {
+      "manufacturer": "Linksys",
+      "model": "MR7350",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.linksys.com/",
+      "aliases": [
+        "MR7350"
+      ]
+    },
+    {
+      "manufacturer": "Linksys",
+      "model": "MR9000",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 600 + 5 GHz do 1200 + 5 GHz do 2400 Mb/s (AX4200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.linksys.com/",
+      "aliases": [
+        "MR9000"
+      ]
+    },
+    {
+      "manufacturer": "Linksys",
+      "model": "Velop MX4200",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 600 + 5 GHz do 1200 + 5 GHz do 2400 Mb/s (AX4200), mesh",
+      "ports": "2× 1 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.linksys.com/",
+      "aliases": [
+        "Velop MX4200"
+      ]
+    },
+    {
+      "manufacturer": "Linksys",
+      "model": "Velop WHW03",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 400 + 5 GHz do 867 + 5 GHz do 867 Mb/s (AC2200), mesh",
+      "ports": "2× 1 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.linksys.com/",
+      "aliases": [
+        "Velop WHW03"
+      ]
+    },
+    {
+      "manufacturer": "Mercusys",
+      "model": "MR30G",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo mwlogin.net",
+      "manufacturerUrl": "https://www.mercusys.com/pl/",
+      "aliases": [
+        "MR30G"
+      ]
+    },
+    {
+      "manufacturer": "Mercusys",
+      "model": "MR50G",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 1300 Mb/s (AC1900)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo mwlogin.net",
+      "manufacturerUrl": "https://www.mercusys.com/pl/",
+      "aliases": [
+        "MR50G"
+      ]
+    },
+    {
+      "manufacturer": "Mercusys",
+      "model": "MR80X",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo mwlogin.net",
+      "manufacturerUrl": "https://www.mercusys.com/pl/",
+      "aliases": [
+        "MR80X"
+      ]
+    },
+    {
+      "manufacturer": "Mercusys",
+      "model": "MR90X",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo mwlogin.net",
+      "manufacturerUrl": "https://www.mercusys.com/pl/",
+      "aliases": [
+        "MR90X"
+      ]
+    },
+    {
+      "manufacturer": "Mercusys",
+      "model": "Halo H30G",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), mesh",
+      "ports": "2× 1 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo mwlogin.net",
+      "manufacturerUrl": "https://www.mercusys.com/pl/",
+      "aliases": [
+        "Halo H30G",
+        "H30G"
+      ]
+    },
+    {
+      "manufacturer": "Mercusys",
+      "model": "Halo H50G",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 1300 Mb/s (AC1900), mesh",
+      "ports": "2× 1 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo mwlogin.net",
+      "manufacturerUrl": "https://www.mercusys.com/pl/",
+      "aliases": [
+        "Halo H50G",
+        "H50G"
+      ]
+    },
+    {
+      "manufacturer": "Mercusys",
+      "model": "Halo H80X",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), mesh",
+      "ports": "3× 1 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo mwlogin.net",
+      "manufacturerUrl": "https://www.mercusys.com/pl/",
+      "aliases": [
+        "Halo H80X",
+        "H80X"
+      ]
+    },
+    {
+      "manufacturer": "Xiaomi",
+      "model": "Mi Router 4C",
+      "wifiGeneration": "WiFi 4",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s",
+      "ports": "2× LAN 100 Mb/s, 1× WAN 100 Mb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.31.1",
+      "manufacturerUrl": "https://www.mi.com/pl/",
+      "aliases": [
+        "Mi Router 4C",
+        "Xiaomi Mi Router 4C"
+      ]
+    },
+    {
+      "manufacturer": "Xiaomi",
+      "model": "Mi Router 4A",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "2× LAN 100 Mb/s, 1× WAN 100 Mb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.31.1",
+      "manufacturerUrl": "https://www.mi.com/pl/",
+      "aliases": [
+        "Mi Router 4A",
+        "Xiaomi Mi Router 4A"
+      ]
+    },
+    {
+      "manufacturer": "Xiaomi",
+      "model": "Router AX1800",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.31.1",
+      "manufacturerUrl": "https://www.mi.com/pl/",
+      "aliases": [
+        "Router AX1800",
+        "Xiaomi Router AX1800"
+      ]
+    },
+    {
+      "manufacturer": "Xiaomi",
+      "model": "Router AX3000T",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.31.1",
+      "manufacturerUrl": "https://www.mi.com/pl/",
+      "aliases": [
+        "Router AX3000T",
+        "Xiaomi Router AX3000T"
+      ]
+    },
+    {
+      "manufacturer": "Xiaomi",
+      "model": "Router AX6000",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX6000)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 2,5 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.31.1",
+      "manufacturerUrl": "https://www.mi.com/pl/",
+      "aliases": [
+        "Router AX6000",
+        "Xiaomi Router AX6000"
+      ]
+    },
+    {
+      "manufacturer": "Xiaomi",
+      "model": "Redmi Router AX5",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.31.1",
+      "manufacturerUrl": "https://www.mi.com/pl/",
+      "aliases": [
+        "Redmi Router AX5",
+        "Xiaomi Redmi Router AX5"
+      ]
+    },
+    {
+      "manufacturer": "Xiaomi",
+      "model": "Redmi Router AX6",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.31.1",
+      "manufacturerUrl": "https://www.mi.com/pl/",
+      "aliases": [
+        "Redmi Router AX6",
+        "Xiaomi Redmi Router AX6"
+      ]
+    },
+    {
+      "manufacturer": "Xiaomi",
+      "model": "Router BE3600",
+      "wifiGeneration": "WiFi 7",
+      "bandsAndSpeeds": "2,4 GHz do 688 Mb/s + 5 GHz do 2882 Mb/s (BE3600)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.31.1",
+      "manufacturerUrl": "https://www.mi.com/pl/",
+      "aliases": [
+        "Router BE3600",
+        "Xiaomi Router BE3600"
+      ]
+    },
+    {
+      "manufacturer": "Huawei",
+      "model": "AX2",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 1201 Mb/s (AX1500)",
+      "ports": "4× 1 Gb/s (WAN/LAN automatycznie)",
+      "poe": "brak",
+      "defaultPanel": "192.168.3.1",
+      "manufacturerUrl": "https://consumer.huawei.com/pl/",
+      "aliases": [
+        "AX2",
+        "Huawei AX2"
+      ]
+    },
+    {
+      "manufacturer": "Huawei",
+      "model": "WS5200",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× 1 Gb/s (WAN/LAN automatycznie)",
+      "poe": "brak",
+      "defaultPanel": "192.168.3.1",
+      "manufacturerUrl": "https://consumer.huawei.com/pl/",
+      "aliases": [
+        "WS5200",
+        "Huawei WS5200"
+      ]
+    },
+    {
+      "manufacturer": "Huawei",
+      "model": "B535-232",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s, LTE",
+      "ports": "3× LAN 1 Gb/s, 1× LAN/WAN 1 Gb/s, SIM",
+      "poe": "brak",
+      "defaultPanel": "192.168.3.1",
+      "manufacturerUrl": "https://consumer.huawei.com/pl/",
+      "aliases": [
+        "B535-232",
+        "Huawei B535-232"
+      ]
+    },
+    {
+      "manufacturer": "Huawei",
+      "model": "B618s-22d",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 1300 Mb/s, LTE",
+      "ports": "3× LAN 1 Gb/s, 1× LAN/WAN 1 Gb/s, SIM",
+      "poe": "brak",
+      "defaultPanel": "192.168.3.1",
+      "manufacturerUrl": "https://consumer.huawei.com/pl/",
+      "aliases": [
+        "B618s-22d",
+        "Huawei B618s-22d"
+      ]
+    },
+    {
+      "manufacturer": "Huawei",
+      "model": "BE3 Pro",
+      "wifiGeneration": "WiFi 7",
+      "bandsAndSpeeds": "2,4 GHz do 688 Mb/s + 5 GHz do 2882 Mb/s (BE3600)",
+      "ports": "4× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.3.1",
+      "manufacturerUrl": "https://consumer.huawei.com/pl/",
+      "aliases": [
+        "BE3 Pro",
+        "Huawei BE3 Pro"
+      ]
+    },
+    {
+      "manufacturer": "FRITZ!",
+      "model": "FRITZ!Box 4040",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.178.1 albo fritz.box",
+      "manufacturerUrl": "https://pl.avm.de/",
+      "aliases": [
+        "FRITZ!Box 4040",
+        "4040"
+      ]
+    },
+    {
+      "manufacturer": "FRITZ!",
+      "model": "FRITZ!Box 7530",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 400 Mb/s + 5 GHz do 866 Mb/s (AC1266)",
+      "ports": "4× LAN 1 Gb/s, DSL",
+      "poe": "brak",
+      "defaultPanel": "192.168.178.1 albo fritz.box",
+      "manufacturerUrl": "https://pl.avm.de/",
+      "aliases": [
+        "FRITZ!Box 7530",
+        "7530"
+      ]
+    },
+    {
+      "manufacturer": "FRITZ!",
+      "model": "FRITZ!Box 7590",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 800 Mb/s + 5 GHz do 1733 Mb/s (AC2533)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, DSL",
+      "poe": "brak",
+      "defaultPanel": "192.168.178.1 albo fritz.box",
+      "manufacturerUrl": "https://pl.avm.de/",
+      "aliases": [
+        "FRITZ!Box 7590",
+        "7590"
+      ]
+    },
+    {
+      "manufacturer": "FRITZ!",
+      "model": "FRITZ!Box 6660 Cable",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, kabel DOCSIS",
+      "poe": "brak",
+      "defaultPanel": "192.168.178.1 albo fritz.box",
+      "manufacturerUrl": "https://pl.avm.de/",
+      "aliases": [
+        "FRITZ!Box 6660 Cable",
+        "6660 Cable"
+      ]
+    },
+    {
+      "manufacturer": "FRITZ!",
+      "model": "FRITZ!Box 4060",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 2,5 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.178.1 albo fritz.box",
+      "manufacturerUrl": "https://pl.avm.de/",
+      "aliases": [
+        "FRITZ!Box 4060",
+        "4060"
+      ]
+    },
+    {
+      "manufacturer": "FRITZ!",
+      "model": "FRITZ!Box 7690",
+      "wifiGeneration": "WiFi 7",
+      "bandsAndSpeeds": "2,4 GHz do 1376 Mb/s + 5 GHz do 5760 Mb/s (BE7200)",
+      "ports": "3× LAN 1 Gb/s, 1× LAN 2,5 Gb/s, DSL",
+      "poe": "brak",
+      "defaultPanel": "192.168.178.1 albo fritz.box",
+      "manufacturerUrl": "https://pl.avm.de/",
+      "aliases": [
+        "FRITZ!Box 7690",
+        "7690"
+      ]
+    },
+    {
+      "manufacturer": "MikroTik",
+      "model": "hAP ax3",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "5× 1 Gb/s (ether1 zwykle WAN), USB",
+      "poe": "brak",
+      "defaultPanel": "192.168.88.1 (WinBox/WebFig)",
+      "manufacturerUrl": "https://mikrotik.com/",
+      "aliases": [
+        "hAP ax3",
+        "C53UiG"
+      ]
+    },
+    {
+      "manufacturer": "MikroTik",
+      "model": "hAP ac3",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "5× 1 Gb/s (ether1 zwykle WAN), USB",
+      "poe": "brak",
+      "defaultPanel": "192.168.88.1 (WinBox/WebFig)",
+      "manufacturerUrl": "https://mikrotik.com/",
+      "aliases": [
+        "hAP ac3",
+        "RBD53iG"
+      ]
+    },
+    {
+      "manufacturer": "MikroTik",
+      "model": "RB4011iGS+5HacQ2HnD",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 1733 Mb/s",
+      "ports": "10× 1 Gb/s, 1× SFP+ 10 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.88.1 (WinBox/WebFig)",
+      "manufacturerUrl": "https://mikrotik.com/",
+      "aliases": [
+        "RB4011",
+        "RB4011iGS"
+      ]
+    },
+    {
+      "manufacturer": "MikroTik",
+      "model": "Chateau LTE12",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), LTE",
+      "ports": "5× 1 Gb/s, SIM",
+      "poe": "brak",
+      "defaultPanel": "192.168.88.1 (WinBox/WebFig)",
+      "manufacturerUrl": "https://mikrotik.com/",
+      "aliases": [
+        "Chateau LTE12"
+      ]
+    },
+    {
+      "manufacturer": "Ubiquiti",
+      "model": "UniFi AP AC Lite",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3af PoE",
+      "defaultPanel": "aplikacja UniFi / kontroler UniFi",
+      "manufacturerUrl": "https://ui.com/",
+      "aliases": [
+        "UniFi AP AC Lite",
+        "AP AC Lite"
+      ]
+    },
+    {
+      "manufacturer": "Ubiquiti",
+      "model": "UniFi AP AC Pro",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3af PoE",
+      "defaultPanel": "aplikacja UniFi / kontroler UniFi",
+      "manufacturerUrl": "https://ui.com/",
+      "aliases": [
+        "UniFi AP AC Pro",
+        "AP AC Pro"
+      ]
+    },
+    {
+      "manufacturer": "Ubiquiti",
+      "model": "UniFi U6 Lite",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 1201 Mb/s (AX1500), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3af PoE",
+      "defaultPanel": "aplikacja UniFi / kontroler UniFi",
+      "manufacturerUrl": "https://ui.com/",
+      "aliases": [
+        "UniFi U6 Lite",
+        "U6 Lite"
+      ]
+    },
+    {
+      "manufacturer": "Ubiquiti",
+      "model": "UniFi U6 LR",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "aplikacja UniFi / kontroler UniFi",
+      "manufacturerUrl": "https://ui.com/",
+      "aliases": [
+        "UniFi U6 LR",
+        "U6 LR"
+      ]
+    },
+    {
+      "manufacturer": "Ubiquiti",
+      "model": "UniFi U7 Pro",
+      "wifiGeneration": "WiFi 7",
+      "bandsAndSpeeds": "2,4 GHz do 688 Mb/s + 5 GHz do 4320 Mb/s + 6 GHz do 5760 Mb/s, punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "aplikacja UniFi / kontroler UniFi",
+      "manufacturerUrl": "https://ui.com/",
+      "aliases": [
+        "UniFi U7 Pro",
+        "U7 Pro"
+      ]
+    },
+    {
+      "manufacturer": "Ubiquiti",
+      "model": "UniFi Dream Router",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "802.3af PoE (2 porty wyjściowe)",
+      "defaultPanel": "aplikacja UniFi / kontroler UniFi",
+      "manufacturerUrl": "https://ui.com/",
+      "aliases": [
+        "UniFi Dream Router",
+        "Dream Router"
+      ]
+    },
+    {
+      "manufacturer": "Cisco",
+      "model": "RV160",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 (panel WWW/SSH, zależnie od modelu)",
+      "manufacturerUrl": "https://www.cisco.com/",
+      "aliases": [
+        "RV160",
+        "Cisco RV160"
+      ]
+    },
+    {
+      "manufacturer": "Cisco",
+      "model": "RV260",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "8× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 (panel WWW/SSH, zależnie od modelu)",
+      "manufacturerUrl": "https://www.cisco.com/",
+      "aliases": [
+        "RV260",
+        "Cisco RV260"
+      ]
+    },
+    {
+      "manufacturer": "Cisco",
+      "model": "RV340",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "4× LAN 1 Gb/s, 2× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 (panel WWW/SSH, zależnie od modelu)",
+      "manufacturerUrl": "https://www.cisco.com/",
+      "aliases": [
+        "RV340",
+        "Cisco RV340"
+      ]
+    },
+    {
+      "manufacturer": "Cisco",
+      "model": "RV345",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "16× LAN 1 Gb/s, 2× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 (panel WWW/SSH, zależnie od modelu)",
+      "manufacturerUrl": "https://www.cisco.com/",
+      "aliases": [
+        "RV345",
+        "Cisco RV345"
+      ]
+    },
+    {
+      "manufacturer": "Cisco",
+      "model": "C1111-4P",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 (panel WWW/SSH, zależnie od modelu)",
+      "manufacturerUrl": "https://www.cisco.com/",
+      "aliases": [
+        "C1111-4P",
+        "Cisco C1111-4P"
+      ]
+    },
+    {
+      "manufacturer": "Cisco",
+      "model": "ISR 1100",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "zależne od wariantu, zwykle 4× LAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 (panel WWW/SSH, zależnie od modelu)",
+      "manufacturerUrl": "https://www.cisco.com/",
+      "aliases": [
+        "ISR 1100",
+        "Cisco ISR 1100"
+      ]
+    },
+    {
+      "manufacturer": "Cisco",
+      "model": "ISR 4331",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "3× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 (panel WWW/SSH, zależnie od modelu)",
+      "manufacturerUrl": "https://www.cisco.com/",
+      "aliases": [
+        "ISR 4331",
+        "Cisco ISR 4331"
+      ]
+    },
+    {
+      "manufacturer": "Cisco",
+      "model": "WAP150",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3af PoE",
+      "defaultPanel": "192.168.1.1 (panel WWW/SSH, zależnie od modelu)",
+      "manufacturerUrl": "https://www.cisco.com/",
+      "aliases": [
+        "WAP150"
+      ]
+    },
+    {
+      "manufacturer": "Cisco",
+      "model": "WAP371",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.1.1 (panel WWW/SSH, zależnie od modelu)",
+      "manufacturerUrl": "https://www.cisco.com/",
+      "aliases": [
+        "WAP371"
+      ]
+    },
+    {
+      "manufacturer": "Cisco",
+      "model": "Catalyst 9115AXI",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400), punkt dostępowy",
+      "ports": "1× 2,5 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.1.1 (panel WWW/SSH, zależnie od modelu)",
+      "manufacturerUrl": "https://www.cisco.com/",
+      "aliases": [
+        "C9115AXI",
+        "Catalyst 9115"
+      ]
+    },
+    {
+      "manufacturer": "Cisco",
+      "model": "Catalyst 9120AXI",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400), punkt dostępowy",
+      "ports": "1× 2,5 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.1.1 (panel WWW/SSH, zależnie od modelu)",
+      "manufacturerUrl": "https://www.cisco.com/",
+      "aliases": [
+        "C9120AXI",
+        "Catalyst 9120"
+      ]
+    },
+    {
+      "manufacturer": "Cisco Meraki",
+      "model": "Meraki MR33",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 400 Mb/s + 5 GHz do 867 Mb/s (AC1300), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "panel chmurowy Meraki Dashboard",
+      "manufacturerUrl": "https://meraki.cisco.com/",
+      "aliases": [
+        "Meraki MR33",
+        "MR33"
+      ]
+    },
+    {
+      "manufacturer": "Cisco Meraki",
+      "model": "Meraki MR42",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 1733 Mb/s (AC2600), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "panel chmurowy Meraki Dashboard",
+      "manufacturerUrl": "https://meraki.cisco.com/",
+      "aliases": [
+        "Meraki MR42",
+        "MR42"
+      ]
+    },
+    {
+      "manufacturer": "Cisco Meraki",
+      "model": "Meraki MR46",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "panel chmurowy Meraki Dashboard",
+      "manufacturerUrl": "https://meraki.cisco.com/",
+      "aliases": [
+        "Meraki MR46",
+        "MR46"
+      ]
+    },
+    {
+      "manufacturer": "Cisco Meraki",
+      "model": "Meraki MR56",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400), punkt dostępowy",
+      "ports": "1× 2,5 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "panel chmurowy Meraki Dashboard",
+      "manufacturerUrl": "https://meraki.cisco.com/",
+      "aliases": [
+        "Meraki MR56",
+        "MR56"
+      ]
+    },
+    {
+      "manufacturer": "Cisco Meraki",
+      "model": "Meraki MX64",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "panel chmurowy Meraki Dashboard",
+      "manufacturerUrl": "https://meraki.cisco.com/",
+      "aliases": [
+        "Meraki MX64",
+        "MX64"
+      ]
+    },
+    {
+      "manufacturer": "Cisco Meraki",
+      "model": "Meraki MX67",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "panel chmurowy Meraki Dashboard",
+      "manufacturerUrl": "https://meraki.cisco.com/",
+      "aliases": [
+        "Meraki MX67",
+        "MX67"
+      ]
+    },
+    {
+      "manufacturer": "Cisco Meraki",
+      "model": "Meraki MX84",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "8× LAN 1 Gb/s, 2× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "panel chmurowy Meraki Dashboard",
+      "manufacturerUrl": "https://meraki.cisco.com/",
+      "aliases": [
+        "Meraki MX84",
+        "MX84"
+      ]
+    },
+    {
+      "manufacturer": "Aruba",
+      "model": "Instant On AP11",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "aplikacja Instant On / kontroler Aruba",
+      "manufacturerUrl": "https://www.arubanetworks.com/",
+      "aliases": [
+        "Instant On AP11",
+        "Aruba Instant On AP11"
+      ]
+    },
+    {
+      "manufacturer": "Aruba",
+      "model": "Instant On AP22",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "aplikacja Instant On / kontroler Aruba",
+      "manufacturerUrl": "https://www.arubanetworks.com/",
+      "aliases": [
+        "Instant On AP22",
+        "Aruba Instant On AP22"
+      ]
+    },
+    {
+      "manufacturer": "Aruba",
+      "model": "Instant On AP25",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400), punkt dostępowy",
+      "ports": "1× 2,5 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "aplikacja Instant On / kontroler Aruba",
+      "manufacturerUrl": "https://www.arubanetworks.com/",
+      "aliases": [
+        "Instant On AP25",
+        "Aruba Instant On AP25"
+      ]
+    },
+    {
+      "manufacturer": "Aruba",
+      "model": "AP-305",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "aplikacja Instant On / kontroler Aruba",
+      "manufacturerUrl": "https://www.arubanetworks.com/",
+      "aliases": [
+        "AP-305",
+        "Aruba AP-305"
+      ]
+    },
+    {
+      "manufacturer": "Aruba",
+      "model": "AP-515",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "aplikacja Instant On / kontroler Aruba",
+      "manufacturerUrl": "https://www.arubanetworks.com/",
+      "aliases": [
+        "AP-515",
+        "Aruba AP-515"
+      ]
+    },
+    {
+      "manufacturer": "Aruba",
+      "model": "AP-635",
+      "wifiGeneration": "WiFi 6E",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s + 6 GHz do 2402 Mb/s, punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "aplikacja Instant On / kontroler Aruba",
+      "manufacturerUrl": "https://www.arubanetworks.com/",
+      "aliases": [
+        "AP-635",
+        "Aruba AP-635"
+      ]
+    },
+    {
+      "manufacturer": "Ruckus",
+      "model": "R320",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "kontroler/aplikacja Ruckus, zwykle 192.168.0.1",
+      "manufacturerUrl": "https://www.ruckusnetworks.com/",
+      "aliases": [
+        "R320",
+        "Ruckus R320"
+      ]
+    },
+    {
+      "manufacturer": "Ruckus",
+      "model": "R510",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "kontroler/aplikacja Ruckus, zwykle 192.168.0.1",
+      "manufacturerUrl": "https://www.ruckusnetworks.com/",
+      "aliases": [
+        "R510",
+        "Ruckus R510"
+      ]
+    },
+    {
+      "manufacturer": "Ruckus",
+      "model": "R610",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 800 Mb/s + 5 GHz do 1733 Mb/s (AC2600), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "kontroler/aplikacja Ruckus, zwykle 192.168.0.1",
+      "manufacturerUrl": "https://www.ruckusnetworks.com/",
+      "aliases": [
+        "R610",
+        "Ruckus R610"
+      ]
+    },
+    {
+      "manufacturer": "Ruckus",
+      "model": "R650",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "kontroler/aplikacja Ruckus, zwykle 192.168.0.1",
+      "manufacturerUrl": "https://www.ruckusnetworks.com/",
+      "aliases": [
+        "R650",
+        "Ruckus R650"
+      ]
+    },
+    {
+      "manufacturer": "Ruckus",
+      "model": "R750",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "kontroler/aplikacja Ruckus, zwykle 192.168.0.1",
+      "manufacturerUrl": "https://www.ruckusnetworks.com/",
+      "aliases": [
+        "R750",
+        "Ruckus R750"
+      ]
+    },
+    {
+      "manufacturer": "Cambium",
+      "model": "cnPilot e410",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "cnMaestro / panel WWW",
+      "manufacturerUrl": "https://www.cambiumnetworks.com/",
+      "aliases": [
+        "cnPilot e410"
+      ]
+    },
+    {
+      "manufacturer": "Cambium",
+      "model": "cnPilot e600",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 800 Mb/s + 5 GHz do 1733 Mb/s (AC2600), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "cnMaestro / panel WWW",
+      "manufacturerUrl": "https://www.cambiumnetworks.com/",
+      "aliases": [
+        "cnPilot e600"
+      ]
+    },
+    {
+      "manufacturer": "Cambium",
+      "model": "XV2-2",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "cnMaestro / panel WWW",
+      "manufacturerUrl": "https://www.cambiumnetworks.com/",
+      "aliases": [
+        "XV2-2"
+      ]
+    },
+    {
+      "manufacturer": "EnGenius",
+      "model": "EWS357AP",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.engeniustech.com/",
+      "aliases": [
+        "EWS357AP"
+      ]
+    },
+    {
+      "manufacturer": "EnGenius",
+      "model": "EWS377AP",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.engeniustech.com/",
+      "aliases": [
+        "EWS377AP"
+      ]
+    },
+    {
+      "manufacturer": "EnGenius",
+      "model": "ENS620EXT",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.engeniustech.com/",
+      "aliases": [
+        "ENS620EXT"
+      ]
+    },
+    {
+      "manufacturer": "Grandstream",
+      "model": "GWN7610",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.1.1 / GWN Cloud",
+      "manufacturerUrl": "https://www.grandstream.com/",
+      "aliases": [
+        "GWN7610"
+      ]
+    },
+    {
+      "manufacturer": "Grandstream",
+      "model": "GWN7660",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.1.1 / GWN Cloud",
+      "manufacturerUrl": "https://www.grandstream.com/",
+      "aliases": [
+        "GWN7660"
+      ]
+    },
+    {
+      "manufacturer": "Grandstream",
+      "model": "GWN7664",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400), punkt dostępowy",
+      "ports": "1× 2,5 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.1.1 / GWN Cloud",
+      "manufacturerUrl": "https://www.grandstream.com/",
+      "aliases": [
+        "GWN7664"
+      ]
+    },
+    {
+      "manufacturer": "Alta Labs",
+      "model": "AP6",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "aplikacja Alta / kontroler Alta",
+      "manufacturerUrl": "https://alta.inc/",
+      "aliases": [
+        "Alta AP6"
+      ]
+    },
+    {
+      "manufacturer": "Alta Labs",
+      "model": "AP6 Pro",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400), punkt dostępowy",
+      "ports": "1× 2,5 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "aplikacja Alta / kontroler Alta",
+      "manufacturerUrl": "https://alta.inc/",
+      "aliases": [
+        "Alta AP6 Pro"
+      ]
+    },
+    {
+      "manufacturer": "Ruijie",
+      "model": "Reyee RG-EW1200",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.110.1 / aplikacja Reyee",
+      "manufacturerUrl": "https://www.ruijienetworks.com/",
+      "aliases": [
+        "Reyee RG-EW1200"
+      ]
+    },
+    {
+      "manufacturer": "Ruijie",
+      "model": "Reyee RG-EW3200GX PRO",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.110.1 / aplikacja Reyee",
+      "manufacturerUrl": "https://www.ruijienetworks.com/",
+      "aliases": [
+        "Reyee RG-EW3200GX PRO"
+      ]
+    },
+    {
+      "manufacturer": "Ruijie",
+      "model": "Reyee RG-RAP2260",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.110.1 / aplikacja Reyee",
+      "manufacturerUrl": "https://www.ruijienetworks.com/",
+      "aliases": [
+        "Reyee RG-RAP2260"
+      ]
+    },
+    {
+      "manufacturer": "Ruijie",
+      "model": "Ruijie RG-AP840-I",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.110.1 / aplikacja Reyee",
+      "manufacturerUrl": "https://www.ruijienetworks.com/",
+      "aliases": [
+        "Ruijie RG-AP840-I"
+      ]
+    },
+    {
+      "manufacturer": "Zyxel",
+      "model": "NBG6615",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.zyxel.com/pl/pl",
+      "aliases": [
+        "NBG6615",
+        "Zyxel NBG6615"
+      ]
+    },
+    {
+      "manufacturer": "Zyxel",
+      "model": "NBG7815",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.zyxel.com/pl/pl",
+      "aliases": [
+        "NBG7815",
+        "Zyxel NBG7815"
+      ]
+    },
+    {
+      "manufacturer": "Zyxel",
+      "model": "Multy M1",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), mesh",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.zyxel.com/pl/pl",
+      "aliases": [
+        "Multy M1",
+        "Zyxel Multy M1"
+      ]
+    },
+    {
+      "manufacturer": "Zyxel",
+      "model": "Multy X",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 400 + 5 GHz do 867 + 5 GHz do 1733 Mb/s (AC3000), mesh",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.zyxel.com/pl/pl",
+      "aliases": [
+        "Multy X",
+        "Zyxel Multy X"
+      ]
+    },
+    {
+      "manufacturer": "TRENDnet",
+      "model": "TEW-827DRU",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 800 Mb/s + 5 GHz do 1733 Mb/s (AC2600)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.10.1",
+      "manufacturerUrl": "https://www.trendnet.com/",
+      "aliases": [
+        "TEW-827DRU"
+      ]
+    },
+    {
+      "manufacturer": "TRENDnet",
+      "model": "TEW-929DRU",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 800 + 5 GHz do 1733 + 5 GHz do 1733 Mb/s (AC4300)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.10.1",
+      "manufacturerUrl": "https://www.trendnet.com/",
+      "aliases": [
+        "TEW-929DRU"
+      ]
+    },
+    {
+      "manufacturer": "Edimax",
+      "model": "BR-6478AC",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.2.1",
+      "manufacturerUrl": "https://www.edimax.com/",
+      "aliases": [
+        "BR-6478AC"
+      ]
+    },
+    {
+      "manufacturer": "Edimax",
+      "model": "RG21S",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.2.1",
+      "manufacturerUrl": "https://www.edimax.com/",
+      "aliases": [
+        "RG21S"
+      ]
+    },
+    {
+      "manufacturer": "Edimax",
+      "model": "BR-6478AC V2",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.2.1",
+      "manufacturerUrl": "https://www.edimax.com/",
+      "aliases": [
+        "BR-6478AC V2"
+      ]
+    },
+    {
+      "manufacturer": "Tenda",
+      "model": "AC6",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "3× LAN 100 Mb/s, 1× WAN 100 Mb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tendawifi.com",
+      "manufacturerUrl": "https://www.tendacn.com/pl/",
+      "aliases": [
+        "AC6",
+        "Tenda AC6"
+      ]
+    },
+    {
+      "manufacturer": "Tenda",
+      "model": "AC10",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tendawifi.com",
+      "manufacturerUrl": "https://www.tendacn.com/pl/",
+      "aliases": [
+        "AC10",
+        "Tenda AC10"
+      ]
+    },
+    {
+      "manufacturer": "Tenda",
+      "model": "AC18",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 1300 Mb/s (AC1900)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tendawifi.com",
+      "manufacturerUrl": "https://www.tendacn.com/pl/",
+      "aliases": [
+        "AC18",
+        "Tenda AC18"
+      ]
+    },
+    {
+      "manufacturer": "Tenda",
+      "model": "RX3",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tendawifi.com",
+      "manufacturerUrl": "https://www.tendacn.com/pl/",
+      "aliases": [
+        "RX3",
+        "Tenda RX3"
+      ]
+    },
+    {
+      "manufacturer": "Tenda",
+      "model": "RX9",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tendawifi.com",
+      "manufacturerUrl": "https://www.tendacn.com/pl/",
+      "aliases": [
+        "RX9",
+        "Tenda RX9"
+      ]
+    },
+    {
+      "manufacturer": "Tenda",
+      "model": "Nova MW3",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), mesh",
+      "ports": "2× 100 Mb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tendawifi.com",
+      "manufacturerUrl": "https://www.tendacn.com/pl/",
+      "aliases": [
+        "Nova MW3",
+        "Tenda Nova MW3"
+      ]
+    },
+    {
+      "manufacturer": "Tenda",
+      "model": "Nova MW6",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), mesh",
+      "ports": "2× 1 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tendawifi.com",
+      "manufacturerUrl": "https://www.tendacn.com/pl/",
+      "aliases": [
+        "Nova MW6",
+        "Tenda Nova MW6"
+      ]
+    },
+    {
+      "manufacturer": "Totolink",
+      "model": "A3002RU",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.totolink.net/",
+      "aliases": [
+        "A3002RU"
+      ]
+    },
+    {
+      "manufacturer": "Totolink",
+      "model": "X5000R",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.totolink.net/",
+      "aliases": [
+        "X5000R"
+      ]
+    },
+    {
+      "manufacturer": "Totolink",
+      "model": "A720R",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.totolink.net/",
+      "aliases": [
+        "A720R"
+      ]
+    },
+    {
+      "manufacturer": "Cudy",
+      "model": "WR1300",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.10.1",
+      "manufacturerUrl": "https://www.cudy.com/",
+      "aliases": [
+        "WR1300",
+        "Cudy WR1300"
+      ]
+    },
+    {
+      "manufacturer": "Cudy",
+      "model": "WR3000",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.10.1",
+      "manufacturerUrl": "https://www.cudy.com/",
+      "aliases": [
+        "WR3000",
+        "Cudy WR3000"
+      ]
+    },
+    {
+      "manufacturer": "Cudy",
+      "model": "X6",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.10.1",
+      "manufacturerUrl": "https://www.cudy.com/",
+      "aliases": [
+        "X6",
+        "Cudy X6"
+      ]
+    },
+    {
+      "manufacturer": "Cudy",
+      "model": "LT500",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), LTE",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.10.1",
+      "manufacturerUrl": "https://www.cudy.com/",
+      "aliases": [
+        "LT500",
+        "Cudy LT500"
+      ]
+    },
+    {
+      "manufacturer": "GL.iNet",
+      "model": "GL-MT3000 (Beryl AX)",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "1× LAN 1 Gb/s, 1× WAN 2,5 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.8.1",
+      "manufacturerUrl": "https://www.gl-inet.com/",
+      "aliases": [
+        "GL-MT3000"
+      ]
+    },
+    {
+      "manufacturer": "GL.iNet",
+      "model": "GL-AXT1800 (Slate AX)",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "2× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.8.1",
+      "manufacturerUrl": "https://www.gl-inet.com/",
+      "aliases": [
+        "GL-AXT1800"
+      ]
+    },
+    {
+      "manufacturer": "GL.iNet",
+      "model": "GL-MT6000 (Flint 2)",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)",
+      "ports": "4× LAN 1 Gb/s, 2× 2,5 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.8.1",
+      "manufacturerUrl": "https://www.gl-inet.com/",
+      "aliases": [
+        "GL-MT6000"
+      ]
+    },
+    {
+      "manufacturer": "GL.iNet",
+      "model": "GL-AR300M",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 433 Mb/s (AC750)",
+      "ports": "1× LAN 100 Mb/s, 1× WAN 100 Mb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.8.1",
+      "manufacturerUrl": "https://www.gl-inet.com/",
+      "aliases": [
+        "GL-AR300M"
+      ]
+    },
+    {
+      "manufacturer": "Synology",
+      "model": "RT2600ac",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 800 Mb/s + 5 GHz do 1733 Mb/s (AC2600)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.synology.com/pl-pl",
+      "aliases": [
+        "RT2600ac",
+        "Synology RT2600ac"
+      ]
+    },
+    {
+      "manufacturer": "Synology",
+      "model": "RT6600ax",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 600 + 5 GHz do 1200 + 5 GHz do 4800 Mb/s (AX6600)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.synology.com/pl-pl",
+      "aliases": [
+        "RT6600ax",
+        "Synology RT6600ax"
+      ]
+    },
+    {
+      "manufacturer": "Synology",
+      "model": "WRX560",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.synology.com/pl-pl",
+      "aliases": [
+        "WRX560",
+        "Synology WRX560"
+      ]
+    },
+    {
+      "manufacturer": "QNAP",
+      "model": "QHora-301W",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 1148 Mb/s + 5 GHz do 2402 Mb/s (AX3600)",
+      "ports": "4× LAN 1 Gb/s, 2× 10 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.100.1",
+      "manufacturerUrl": "https://www.qnap.com/pl-pl",
+      "aliases": [
+        "QHora-301W"
+      ]
+    },
+    {
+      "manufacturer": "QNAP",
+      "model": "QHora-321",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "6× 2,5 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.100.1",
+      "manufacturerUrl": "https://www.qnap.com/pl-pl",
+      "aliases": [
+        "QHora-321"
+      ]
+    },
+    {
+      "manufacturer": "Keenetic",
+      "model": "Keenetic Viva",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo my.keenetic.net",
+      "manufacturerUrl": "https://keenetic.com/pl/",
+      "aliases": [
+        "Keenetic Viva"
+      ]
+    },
+    {
+      "manufacturer": "Keenetic",
+      "model": "Keenetic Giga",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo my.keenetic.net",
+      "manufacturerUrl": "https://keenetic.com/pl/",
+      "aliases": [
+        "Keenetic Giga"
+      ]
+    },
+    {
+      "manufacturer": "Keenetic",
+      "model": "Keenetic Ultra",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo my.keenetic.net",
+      "manufacturerUrl": "https://keenetic.com/pl/",
+      "aliases": [
+        "Keenetic Ultra"
+      ]
+    },
+    {
+      "manufacturer": "Keenetic",
+      "model": "Keenetic Hopper",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo my.keenetic.net",
+      "manufacturerUrl": "https://keenetic.com/pl/",
+      "aliases": [
+        "Keenetic Hopper"
+      ]
+    },
+    {
+      "manufacturer": "Fortinet",
+      "model": "FortiGate 40F",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "5× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.99 (FortiGate)",
+      "manufacturerUrl": "https://www.fortinet.com/",
+      "aliases": [
+        "FortiGate 40F"
+      ]
+    },
+    {
+      "manufacturer": "Fortinet",
+      "model": "FortiGate 60F",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "10× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.99 (FortiGate)",
+      "manufacturerUrl": "https://www.fortinet.com/",
+      "aliases": [
+        "FortiGate 60F"
+      ]
+    },
+    {
+      "manufacturer": "Fortinet",
+      "model": "FortiGate 80F",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "8× 1 Gb/s, 2× SFP",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.99 (FortiGate)",
+      "manufacturerUrl": "https://www.fortinet.com/",
+      "aliases": [
+        "FortiGate 80F"
+      ]
+    },
+    {
+      "manufacturer": "SonicWall",
+      "model": "TZ270",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "8× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.168.168",
+      "manufacturerUrl": "https://www.sonicwall.com/",
+      "aliases": [
+        "TZ270"
+      ]
+    },
+    {
+      "manufacturer": "SonicWall",
+      "model": "TZ370",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "8× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.168.168",
+      "manufacturerUrl": "https://www.sonicwall.com/",
+      "aliases": [
+        "TZ370"
+      ]
+    },
+    {
+      "manufacturer": "WatchGuard",
+      "model": "Firebox T40",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "5× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "10.0.1.1",
+      "manufacturerUrl": "https://www.watchguard.com/",
+      "aliases": [
+        "Firebox T40"
+      ]
+    },
+    {
+      "manufacturer": "WatchGuard",
+      "model": "Firebox T80",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "6× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "10.0.1.1",
+      "manufacturerUrl": "https://www.watchguard.com/",
+      "aliases": [
+        "Firebox T80"
+      ]
+    },
+    {
+      "manufacturer": "Check Point",
+      "model": "1550",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "5× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.checkpoint.com/",
+      "aliases": [
+        "1550"
+      ]
+    },
+    {
+      "manufacturer": "Check Point",
+      "model": "1590",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "18× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.checkpoint.com/",
+      "aliases": [
+        "1590"
+      ]
+    },
+    {
+      "manufacturer": "Peplink",
+      "model": "Balance 20X",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.peplink.com/",
+      "aliases": [
+        "Balance 20X"
+      ]
+    },
+    {
+      "manufacturer": "Sophos",
+      "model": "XGS 87",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "4× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.2.100:4444 (XGS, zależnie od konfiguracji)",
+      "manufacturerUrl": "https://www.sophos.com/",
+      "aliases": [
+        "XGS 87"
+      ]
+    },
+    {
+      "manufacturer": "Sophos",
+      "model": "XGS 107",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "8× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.2.100:4444 (XGS, zależnie od konfiguracji)",
+      "manufacturerUrl": "https://www.sophos.com/",
+      "aliases": [
+        "XGS 107"
+      ]
+    },
+    {
+      "manufacturer": "Sophos",
+      "model": "XGS 116",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — brama/firewall, punkty dostępowe osobno",
+      "ports": "8× 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.2.100:4444 (XGS, zależnie od konfiguracji)",
+      "manufacturerUrl": "https://www.sophos.com/",
+      "aliases": [
+        "XGS 116"
+      ]
+    },
+    {
+      "manufacturer": "Fortinet",
+      "model": "FortiAP 231F",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.1.99 (FortiGate)",
+      "manufacturerUrl": "https://www.fortinet.com/",
+      "aliases": [
+        "FortiAP 231F",
+        "FAP-231F"
+      ]
+    },
+    {
+      "manufacturer": "Fortinet",
+      "model": "FortiAP 431F",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), punkt dostępowy",
+      "ports": "1× 2,5 Gb/s",
+      "poe": "802.3at PoE",
+      "defaultPanel": "192.168.1.99 (FortiGate)",
+      "manufacturerUrl": "https://www.fortinet.com/",
+      "aliases": [
+        "FortiAP 431F",
+        "FAP-431F"
+      ]
+    },
+    {
+      "manufacturer": "Teltonika",
+      "model": "RUT240",
+      "wifiGeneration": "WiFi 4",
+      "bandsAndSpeeds": "2,4 GHz do 150 Mb/s, LTE",
+      "ports": "1× LAN 100 Mb/s, 1× WAN 100 Mb/s, SIM",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://teltonika-networks.com/",
+      "aliases": [
+        "RUT240",
+        "Teltonika RUT240"
+      ]
+    },
+    {
+      "manufacturer": "Teltonika",
+      "model": "RUTX11",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), LTE",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s, 2× SIM",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://teltonika-networks.com/",
+      "aliases": [
+        "RUTX11",
+        "Teltonika RUTX11"
+      ]
+    },
+    {
+      "manufacturer": "Teltonika",
+      "model": "RUTX50",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), 5G",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, 2× SIM",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://teltonika-networks.com/",
+      "aliases": [
+        "RUTX50",
+        "Teltonika RUTX50"
+      ]
+    },
+    {
+      "manufacturer": "Teltonika",
+      "model": "RUT951",
+      "wifiGeneration": "WiFi 4",
+      "bandsAndSpeeds": "2,4 GHz do 150 Mb/s, LTE",
+      "ports": "3× LAN 100 Mb/s, 1× WAN 100 Mb/s, 2× SIM",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://teltonika-networks.com/",
+      "aliases": [
+        "RUT951",
+        "Teltonika RUT951"
+      ]
+    },
+    {
+      "manufacturer": "Peplink",
+      "model": "MAX BR1 Mini LTE",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), LTE",
+      "ports": "1× LAN 1 Gb/s, 2× SIM",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1",
+      "manufacturerUrl": "https://www.peplink.com/",
+      "aliases": [
+        "MAX BR1 Mini"
       ]
     },
     {

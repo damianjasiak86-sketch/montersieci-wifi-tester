@@ -118,9 +118,9 @@ void main() {
 
     test('identifyRouter: model spoza bazy z tytułu panelu', () {
       final ident = identifyRouter(
-        panel: const PanelInfo(title: 'TP-Link Archer AX23', path: '/'),
+        panel: const PanelInfo(title: 'TP-Link Archer AX999', path: '/'),
       );
-      expect(ident.model, 'Archer AX23');
+      expect(ident.model, 'Archer AX999');
       expect(ident.spec, isNull);
     });
   });

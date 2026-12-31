@@ -345,4 +345,43 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('Sprzet: przycisk Szukaj i model spoza bazy', (tester) async {
+    tester.view.physicalSize = const Size(900, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: HardwarePage(network: null, scanResult: null)),
+      ),
+    );
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('Szukaj'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Szukaj'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Model routera'),
+      'Cisco RV340',
+    );
+    await tester.tap(find.text('Szukaj'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Znaleziono w bazie:'), findsOneWidget);
+    expect(find.text('Cisco RV340'), findsWidgets);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Model routera'),
+      'NieznanyModel XYZ123',
+    );
+    await tester.tap(find.text('Szukaj'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('nie ma w bazie sprzętu'), findsOneWidget);
+    expect(find.text('Pobierz specyfikację online'), findsWidgets);
+    await tester.tap(find.text('Zapisz ten model ręcznie bez specyfikacji'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('NieznanyModel XYZ123'), findsWidgets);
+  });
 }
