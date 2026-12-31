@@ -419,4 +419,18 @@ void main() {
       expect(ocrCandidates('Zasilacz 12V 1.5A Made in China'), isEmpty);
     });
   });
+
+  test('diagnostyka skanu pokazuje liczniki metod', () {
+    const d = ScanDiagnostics(
+      phoneIp: '192.168.68.10',
+      gatewayIp: '192.168.68.1',
+      range: '192.168.68.0/24',
+      pingReachable: 5,
+      arpEntries: 6,
+      tcpOpen: 3,
+    );
+    expect(d.summary, contains('192.168.68.0/24'));
+    expect(d.summary, contains('ping 5'));
+    expect(d.copyText, contains('Diagnostyka skanu'));
+  });
 }

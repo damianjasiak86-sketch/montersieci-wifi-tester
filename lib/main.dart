@@ -267,8 +267,7 @@ class _HomeShellState extends State<HomeShell> {
     // Zmiana sieci/routera unieważnia wynik skanu z poprzedniej sieci:
     // ten sam adres bramy u innego klienta to inny router.
     final identityChanged =
-        routerIdentityOf(_network).fingerprint !=
-        routerIdentityOf(net).fingerprint;
+        scanNetworkKeyOf(_network) != scanNetworkKeyOf(net);
     setState(() {
       _network = net;
       _loading = false;
@@ -324,6 +323,7 @@ class _HomeShellState extends State<HomeShell> {
         network: _network,
         scanResult: _scanResult,
         onScanResult: (result) => setState(() => _scanResult = result),
+        onRefreshNetwork: _refresh,
       ),
       HardwarePage(network: _network, scanResult: _scanResult),
       const ReportPage(),
@@ -430,6 +430,18 @@ RouterNetworkIdentity routerIdentityOf(CurrentNetwork? net) =>
       bssid: net?.bssid,
       gateway: net?.gateway,
     );
+
+/// Klucz sieci dla wyniku skanu urządzeń. Celowo bez BSSID: w sieci mesh
+/// telefon przełącza się między węzłami (BSSID zmienia się w trakcie
+/// skanu), a przy pierwszym odczycie BSSID bywa jeszcze nieznany — wynik
+/// skanu tej samej sieci (SSID + brama) nie może przez to znikać z listy.
+String scanNetworkKeyOf(CurrentNetwork? net) {
+  final id = routerIdentityOf(net);
+  if (id.ssid != null || id.gateway != null) {
+    return 'scan:ssid:${id.ssid ?? ''}|gw:${id.gateway ?? ''}';
+  }
+  return 'scan:${id.fingerprint}';
+}
 
 Widget sourceChip(DataSource source) =>
     Text(source.label, style: const TextStyle(color: cyan, fontSize: 11));
@@ -1323,11 +1335,13 @@ class DevicesPage extends StatefulWidget {
     required this.network,
     required this.scanResult,
     required this.onScanResult,
+    required this.onRefreshNetwork,
   });
 
   final CurrentNetwork? network;
   final ScanResult? scanResult;
   final void Function(ScanResult) onScanResult;
+  final Future<void> Function() onRefreshNetwork;
 
   @override
   State<DevicesPage> createState() => _DevicesPageState();
@@ -1346,25 +1360,41 @@ class _DevicesPageState extends State<DevicesPage> {
     super.dispose();
   }
 
+  String? _scanError;
+
   Future<void> _scan() async {
     if (_scanning) return;
     setState(() {
       _scanning = true;
       _progress = null;
+      _scanError = null;
+      _query = '';
+      _searchController.clear();
     });
-    final net = widget.network;
-    final result = await _scanner.scan(
-      phoneIp: net?.ipAddress,
-      prefixLength: net?.prefixLength,
-      gatewayIp: net?.gateway,
-      networkFingerprint: routerIdentityOf(net).fingerprint,
-      onProgress: (progress) {
-        if (mounted) setState(() => _progress = progress);
-      },
-    );
-    if (!mounted) return;
-    setState(() => _scanning = false);
-    widget.onScanResult(result);
+    try {
+      // Świeży odczyt sieci przed skanem: zakładka mogła trzymać dane
+      // sprzed przełączenia routera albo bez adresu IP telefonu.
+      await widget.onRefreshNetwork();
+      if (!mounted) return;
+      final net = widget.network;
+      final result = await _scanner.scan(
+        phoneIp: net?.ipAddress,
+        prefixLength: net?.prefixLength,
+        gatewayIp: net?.gateway,
+        networkFingerprint: scanNetworkKeyOf(net),
+        onProgress: (progress) {
+          if (mounted) setState(() => _progress = progress);
+        },
+      );
+      if (!mounted) return;
+      widget.onScanResult(result);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _scanError = 'Skan nie powiódł się: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
   }
 
   /// Skan tylko z bieżącej sieci; wynik z poprzedniego routera chowamy.
@@ -1372,8 +1402,7 @@ class _DevicesPageState extends State<DevicesPage> {
     final scan = widget.scanResult;
     if (scan == null) return null;
     if (scan.networkFingerprint != null &&
-        scan.networkFingerprint !=
-            routerIdentityOf(widget.network).fingerprint) {
+        scan.networkFingerprint != scanNetworkKeyOf(widget.network)) {
       return null;
     }
     return scan;
@@ -1462,6 +1491,10 @@ class _DevicesPageState extends State<DevicesPage> {
               style: const TextStyle(color: muted, fontSize: 15),
             ),
           ],
+          if (_scanError != null && !_scanning) ...[
+            const SizedBox(height: 12),
+            StageNote(_scanError!),
+          ],
           if (result != null && !_scanning) ...[
             const SizedBox(height: 12),
             Text(
@@ -1470,6 +1503,39 @@ class _DevicesPageState extends State<DevicesPage> {
               '${result.subnetDescription}',
               style: const TextStyle(color: muted, fontSize: 14),
             ),
+            const SizedBox(height: 6),
+            Text(
+              result.diagnostics.summary,
+              style: const TextStyle(color: muted, fontSize: 13, height: 1.35),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(
+                    ClipboardData(text: result.diagnostics.copyText),
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Skopiowano diagnostykę skanu.'),
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.copy_outlined),
+                label: const Text('Kopiuj diagnostykę skanu'),
+              ),
+            ),
+            if (result.devices.length <= 2)
+              const StageNote(
+                'Skan znalazł tylko bramę i ten telefon albo nic więcej. '
+                'Jeśli inne urządzenia są włączone, sprawdź: telefon jest '
+                'w sieci klienta (nie gościnnej), router nie ma włączonej '
+                'izolacji klientów (AP/client isolation), a urządzenia nie '
+                'są w innej podsieci/VLAN. Diagnostyka powyżej pokazuje, '
+                'które metody odpowiedziały — możesz ją skopiować i podesłać.',
+              ),
           ],
           const SizedBox(height: 14),
           TextField(
@@ -1959,6 +2025,7 @@ class _HardwarePageState extends State<HardwarePage> {
   OnlineSpec? _onlineSpec;
   bool _onlineBusy = false;
   String? _onlineForKey;
+  String? _onlineStatus;
   bool _ocrBusy = false;
   bool _dbBusy = false;
   String? _dbMessage;
@@ -1979,8 +2046,7 @@ class _HardwarePageState extends State<HardwarePage> {
     // Skan z innej sieci (poprzedni router) nie zasila rozpoznania.
     if (scan == null) return null;
     if (scan.networkFingerprint != null &&
-        scan.networkFingerprint !=
-            routerIdentityOf(widget.network).fingerprint) {
+        scan.networkFingerprint != scanNetworkKeyOf(widget.network)) {
       return null;
     }
     for (final d in scan.devices) {
@@ -2606,22 +2672,26 @@ class _HardwarePageState extends State<HardwarePage> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    setState(() => _onlineBusy = true);
-    final spec = await fetchOnlineSpec(
+    setState(() {
+      _onlineBusy = true;
+      _onlineStatus = 'Pobieram specyfikację online…';
+    });
+    final result = await fetchOnlineSpec(
       manufacturer: manufacturer,
       model: model,
+      onStage: (stage) {
+        if (mounted) setState(() => _onlineStatus = stage);
+      },
     );
     if (!mounted) return;
-    setState(() => _onlineBusy = false);
+    setState(() {
+      _onlineBusy = false;
+      _onlineStatus = result.message;
+    });
+    final spec = result.spec;
     if (spec == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Nie udało się pobrać specyfikacji. Sprawdź internet '
-            'i spróbuj ponownie. Baza offline działa dalej.',
-          ),
-          duration: Duration(seconds: 6),
-        ),
+        SnackBar(content: Text(result.message), duration: const Duration(seconds: 8)),
       );
       return;
     }
@@ -2629,7 +2699,12 @@ class _HardwarePageState extends State<HardwarePage> {
       onlineSpecCacheKey(manufacturer, model),
       jsonEncode(spec.toJson()),
     );
-    if (mounted) setState(() => _onlineSpec = spec);
+    if (mounted) {
+      setState(() {
+        _onlineSpec = spec;
+        _onlineForKey = onlineSpecCacheKey(manufacturer, model);
+      });
+    }
   }
 
   Future<void> _deleteOnline(String manufacturer, String model) async {
@@ -3051,6 +3126,30 @@ class _HardwarePageState extends State<HardwarePage> {
                       style: TextStyle(fontSize: 15, height: 1.35),
                     ),
                   ),
+                  if (_onlineStatus != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_onlineBusy)
+                            const Padding(
+                              padding: EdgeInsets.only(right: 10, top: 2),
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            ),
+                          Expanded(
+                            child: Text(
+                              _onlineStatus!,
+                              style: const TextStyle(fontSize: 15, height: 1.35),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   if (_onlineSpec != null) ...[
                     const Divider(height: 1, color: navyBorder),
                     Padding(
@@ -3522,6 +3621,15 @@ class _HardwarePageState extends State<HardwarePage> {
                           foregroundColor: const Color(0xFF04263B),
                         ),
                       ),
+                      if (_onlineStatus != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          _onlineBusy
+                              ? 'Pobieram specyfikację… $_onlineStatus'
+                              : _onlineStatus!,
+                          style: const TextStyle(fontSize: 15, height: 1.35),
+                        ),
+                      ],
                       const SizedBox(height: 8),
                       OutlinedButton.icon(
                         onPressed: () => _saveSearchedModel(query),

@@ -817,12 +817,54 @@ class ScanProgress {
   final int found;
 }
 
+/// Liczniki metod skanu do kopiowalnej diagnostyki. Pusty wynik ma
+/// pokazać, co faktycznie odpowiedziało, zamiast pustej listy bez słowa.
+class ScanDiagnostics {
+  const ScanDiagnostics({
+    this.phoneIp,
+    this.gatewayIp,
+    this.range,
+    this.pingReachable = 0,
+    this.arpEntries = 0,
+    this.tcpOpen = 0,
+    this.tcpRefused = 0,
+    this.ssdpResponses = 0,
+    this.mdnsResponses = 0,
+    this.netbiosResponses = 0,
+    this.wsdResponses = 0,
+    this.error,
+  });
+  final String? phoneIp;
+  final String? gatewayIp;
+  final String? range;
+  final int pingReachable;
+  final int arpEntries;
+  final int tcpOpen;
+  final int tcpRefused;
+  final int ssdpResponses;
+  final int mdnsResponses;
+  final int netbiosResponses;
+  final int wsdResponses;
+  final String? error;
+
+  String get summary =>
+      'IP telefonu: ${phoneIp ?? 'nieznane'}, brama: ${gatewayIp ?? 'nieznana'}, '
+      'zakres: ${range ?? 'nieznany'}. Odpowiedzi: ping $pingReachable, '
+      'ARP $arpEntries, TCP otwarte $tcpOpen, TCP odmowa $tcpRefused, '
+      'SSDP $ssdpResponses, mDNS $mdnsResponses, NetBIOS $netbiosResponses, '
+      'WS-Discovery $wsdResponses.'
+      '${error == null ? '' : ' Błąd: $error'}';
+
+  String get copyText => 'Diagnostyka skanu MonterSieci\n$summary';
+}
+
 class ScanResult {
   const ScanResult({
     required this.devices,
     required this.subnetDescription,
     required this.checkedHosts,
     this.networkFingerprint,
+    this.diagnostics = const ScanDiagnostics(),
   });
   final List<NetworkDevice> devices;
   final String subnetDescription;
@@ -832,6 +874,7 @@ class ScanResult {
   /// skan. Wynik skanu z innej sieci — np. porannego routera — nie może
   /// zasilać rozpoznania wieczornego routera o tym samym adresie bramy.
   final String? networkFingerprint;
+  final ScanDiagnostics diagnostics;
 
   /// Składnik oceny „Osiągalność urządzeń”: odsetek znalezionych,
   /// które odpowiadają. Null, gdy nic nie znaleziono.
@@ -925,6 +968,11 @@ class DeviceScanner {
             'skanować. Połącz telefon z WiFi klienta i odśwież ekran Start.',
         checkedHosts: 0,
         networkFingerprint: networkFingerprint,
+        diagnostics: ScanDiagnostics(
+          phoneIp: phoneIp,
+          gatewayIp: gatewayIp,
+          error: 'Brak adresu IP telefonu.',
+        ),
       );
     }
     final byIp = <String, NetworkDevice>{};
@@ -942,6 +990,15 @@ class DeviceScanner {
       self.detectionBasis.add('ten telefon');
     }
     final hostSet = subnet.hosts.toSet();
+    var pingReachable = 0;
+    var arpEntries = 0;
+    var tcpOpen = 0;
+    var tcpRefused = 0;
+    var ssdpResponses = 0;
+    var mdnsResponses = 0;
+    var netbiosResponses = 0;
+    var wsdResponses = 0;
+    String? scanError;
 
     void report(int checked) => onProgress?.call(
       ScanProgress(
@@ -954,9 +1011,9 @@ class DeviceScanner {
     await LocalStore.setMulticastLock(true);
     try {
       // 1) Usługi rozgłoszeniowe równolegle: SSDP/UPnP, mDNS, WS-Discovery.
-      final ssdpFuture = _ssdpDiscover(deviceFor);
-      final mdnsFuture = _mdnsDiscover(deviceFor);
-      final wsdFuture = _wsdDiscover(deviceFor);
+      final ssdpFuture = _ssdpDiscover(deviceFor).then((n) => ssdpResponses = n);
+      final mdnsFuture = _mdnsDiscover(deviceFor).then((n) => mdnsResponses = n);
+      final wsdFuture = _wsdDiscover(deviceFor).then((n) => wsdResponses = n);
 
       // 2) Ping sweep ICMP (natywny na Androidzie). Komputer bez otwartych
       // portów odpowiada na ping albo przynajmniej na ARP, który ping
@@ -967,6 +1024,7 @@ class DeviceScanner {
         final ip = entry['ip'] as String?;
         if (ip == null || !hostSet.contains(ip)) continue;
         if (entry['reachable'] == true) {
+          pingReachable++;
           final d = deviceFor(ip);
           d.responds = true;
           d.detectionBasis.add('ping ICMP');
@@ -974,20 +1032,22 @@ class DeviceScanner {
           if (ms is num) d.icmpPingMs = ms.toDouble();
         }
       }
-      await _mergeArpTable(deviceFor, hostSet);
+      arpEntries += await _mergeArpTable(deviceFor, hostSet);
       report(subnet.hosts.length ~/ 3);
 
       // 3) NetBIOS NBSTAT unicast do każdego adresu: nazwa komputera
       // Windows i potwierdzenie obecności niezależne od portów TCP.
-      await _netbiosDiscover(subnet.hosts, deviceFor);
+      netbiosResponses = await _netbiosDiscover(subnet.hosts, deviceFor);
       report(subnet.hosts.length ~/ 2);
 
       // 4) Porty TCP do wszystkich adresów, z pulą równoległych połączeń.
       var checked = 0;
-      await _probeAllHosts(subnet.hosts, deviceFor, (done) {
+      final tcpCounts = await _probeAllHosts(subnet.hosts, deviceFor, (done) {
         checked = done;
         if (done % 16 == 0 || done == subnet.hosts.length) report(done);
       });
+      tcpOpen = tcpCounts.$1;
+      tcpRefused = tcpCounts.$2;
       report(checked);
 
       await Future.wait([ssdpFuture, mdnsFuture, wsdFuture]);
@@ -995,7 +1055,9 @@ class DeviceScanner {
       // 5) ARP jeszcze raz po skanie TCP/UDP — wpisy kompletne po próbach
       // połączeń pokazują urządzenia z firewallem (np. komputer), które
       // nie odpowiedziały na ping ani nie mają otwartych portów.
-      await _mergeArpTable(deviceFor, hostSet);
+      arpEntries += await _mergeArpTable(deviceFor, hostSet);
+    } catch (e) {
+      scanError = '$e';
     } finally {
       await LocalStore.setMulticastLock(false);
     }
@@ -1025,6 +1087,20 @@ class DeviceScanner {
       subnetDescription: subnet.description,
       checkedHosts: subnet.hosts.length,
       networkFingerprint: networkFingerprint,
+      diagnostics: ScanDiagnostics(
+        phoneIp: phoneIp,
+        gatewayIp: gatewayIp,
+        range: subnet.rangeLabel,
+        pingReachable: pingReachable,
+        arpEntries: arpEntries,
+        tcpOpen: tcpOpen,
+        tcpRefused: tcpRefused,
+        ssdpResponses: ssdpResponses,
+        mdnsResponses: mdnsResponses,
+        netbiosResponses: netbiosResponses,
+        wsdResponses: wsdResponses,
+        error: scanError,
+      ),
     );
   }
 
@@ -1040,11 +1116,12 @@ class DeviceScanner {
       d.macAddress != null ||
       d.detectionBasis.isNotEmpty;
 
-  Future<void> _mergeArpTable(
+  Future<int> _mergeArpTable(
     NetworkDevice Function(String) deviceFor,
     Set<String> hostSet,
   ) async {
     final entries = await LocalStore.readArpTable();
+    var counted = 0;
     for (final entry in entries) {
       final ip = entry['ip'] as String?;
       if (ip == null || !hostSet.contains(ip)) continue;
@@ -1053,22 +1130,26 @@ class DeviceScanner {
       if (mac != null && mac != '00:00:00:00:00:00') d.macAddress ??= mac;
       // Kompletny wpis ARP po sweepie = urządzenie odpowiedziało na ARP,
       // czyli jest obecne w sieci, nawet jeśli firewall blokuje ping/TCP.
+      counted++;
       d.responds = true;
       d.detectionBasis.add('wpis ARP po skanie');
     }
+    return counted;
   }
 
-  Future<void> _netbiosDiscover(
+  Future<int> _netbiosDiscover(
     List<String> hosts,
     NetworkDevice Function(String) deviceFor,
   ) async {
     RawDatagramSocket? socket;
+    var responses = 0;
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
       final sub = socket.listen((event) {
         if (event != RawSocketEvent.read) return;
         final datagram = socket!.receive();
         if (datagram == null) return;
+        responses++;
         final d = deviceFor(datagram.address.address);
         d.responds = true;
         d.detectionBasis.add('NetBIOS');
@@ -1090,10 +1171,12 @@ class DeviceScanner {
     } finally {
       socket?.close();
     }
+    return responses;
   }
 
-  Future<void> _wsdDiscover(NetworkDevice Function(String) deviceFor) async {
+  Future<int> _wsdDiscover(NetworkDevice Function(String) deviceFor) async {
     RawDatagramSocket? socket;
+    var responses = 0;
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
       socket.broadcastEnabled = true;
@@ -1104,6 +1187,7 @@ class DeviceScanner {
         final xml = utf8.decode(datagram.data, allowMalformed: true);
         final parsed = parseWsdResponse(xml);
         if (parsed == null) return;
+        responses++;
         final d = deviceFor(datagram.address.address);
         d.responds = true;
         d.detectionBasis.add('WS-Discovery');
@@ -1127,11 +1211,12 @@ class DeviceScanner {
     } finally {
       socket?.close();
     }
+    return responses;
   }
 
   /// Porty TCP dla wszystkich adresów z pulą maks. 96 równoległych prób,
   /// żeby skan /22 nie zalał telefonu ani routera tysiącami socketów naraz.
-  Future<void> _probeAllHosts(
+  Future<(int, int)> _probeAllHosts(
     List<String> hosts,
     NetworkDevice Function(String) deviceFor,
     void Function(int checkedHosts) onChecked,
@@ -1144,11 +1229,15 @@ class DeviceScanner {
       for (final ip in hosts) ip: scanPorts.length,
     };
     var checkedHosts = 0;
+    var open = 0;
+    var refused = 0;
     var index = 0;
     Future<void> worker() async {
       while (index < tasks.length && !_cancelled) {
         final (ip, port) = tasks[index++];
-        await _probePort(ip, port, deviceFor);
+        final outcome = await _probePort(ip, port, deviceFor);
+        if (outcome == 1) open++;
+        if (outcome == 2) refused++;
         final left = (remainingPerHost[ip] ?? 1) - 1;
         remainingPerHost[ip] = left;
         if (left == 0) {
@@ -1159,9 +1248,11 @@ class DeviceScanner {
     }
 
     await Future.wait([for (var i = 0; i < 96; i++) worker()]);
+    return (open, refused);
   }
 
-  Future<void> _probePort(
+  /// 1 = port otwarty, 2 = odmowa (urządzenie odpowiada), 0 = cisza.
+  Future<int> _probePort(
     String ip,
     int port,
     NetworkDevice Function(String) deviceFor,
@@ -1181,6 +1272,7 @@ class DeviceScanner {
       final ms = watch.elapsedMicroseconds / 1000.0;
       if (d.tcpPingMs == null || ms < d.tcpPingMs!) d.tcpPingMs = ms;
       socket.destroy();
+      return 1;
     } on SocketException catch (e) {
       // Odmowa połączenia (RST) też dowodzi, że urządzenie odpowiada.
       final code = e.osError?.errorCode;
@@ -1188,8 +1280,10 @@ class DeviceScanner {
         final d = deviceFor(ip);
         d.responds = true;
         d.detectionBasis.add('porty TCP');
+        return 2;
       }
     } catch (_) {}
+    return 0;
   }
 
   Future<void> _reverseDns(NetworkDevice d) async {
@@ -1206,12 +1300,13 @@ class DeviceScanner {
     } catch (_) {}
   }
 
-  Future<void> _ssdpDiscover(NetworkDevice Function(String) deviceFor) async {
+  Future<int> _ssdpDiscover(NetworkDevice Function(String) deviceFor) async {
     RawDatagramSocket? socket;
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
       socket.broadcastEnabled = true;
       final responses = <String, SsdpResponse>{};
+      _ssdpCount = 0;
       final sub = socket.listen((event) {
         if (event != RawSocketEvent.read) return;
         final datagram = socket!.receive();
@@ -1219,6 +1314,7 @@ class DeviceScanner {
         final text = utf8.decode(datagram.data, allowMalformed: true);
         final parsed = parseSsdpResponse(text, datagram.address.address);
         if (parsed != null) {
+          _ssdpCount++;
           responses['${parsed.fromIp}|${parsed.location}'] = parsed;
         }
       });
@@ -1268,7 +1364,10 @@ class DeviceScanner {
     } finally {
       socket?.close();
     }
+    return _ssdpCount;
   }
+
+  int _ssdpCount = 0;
 
   Future<void> _fetchUpnpDescription(
     String location,
@@ -1304,8 +1403,9 @@ class DeviceScanner {
     }
   }
 
-  Future<void> _mdnsDiscover(NetworkDevice Function(String) deviceFor) async {
+  Future<int> _mdnsDiscover(NetworkDevice Function(String) deviceFor) async {
     RawDatagramSocket? socket;
+    var responses = 0;
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
       socket.broadcastEnabled = true;
@@ -1315,6 +1415,7 @@ class DeviceScanner {
         if (datagram == null) return;
         final records = parseMdnsResponse(datagram.data);
         if (records.isEmpty) return;
+        responses++;
         final d = deviceFor(datagram.address.address);
         d.responds = true;
         d.detectionBasis.add('mDNS');
@@ -1354,6 +1455,7 @@ class DeviceScanner {
     } finally {
       socket?.close();
     }
+    return responses;
   }
 }
 

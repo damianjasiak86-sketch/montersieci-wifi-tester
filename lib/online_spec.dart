@@ -14,6 +14,16 @@ import 'hardware_db.dart';
 
 /// Domeny producentów preferowane w wynikach wyszukiwania.
 const manufacturerDomains = [
+  'cisco.com',
+  'meraki.com',
+  'arubanetworks.com',
+  'ruckusnetworks.com',
+  'fortinet.com',
+  'sophos.com',
+  'teltonika-networks.com',
+  'grandstream.com',
+  'ruijienetworks.com',
+  'reyee.com',
   'tp-link.com',
   'asus.com',
   'avm.de',
@@ -83,6 +93,19 @@ class OnlineSpec {
         .toList(),
   );
 }
+
+/// Wynik pobrania specyfikacji online: zawsze z komunikatem dla montera.
+/// Żadnego cichego „nic się nie dzieje” po kliknięciu Pobierz.
+class OnlineSpecResult {
+  const OnlineSpecResult({this.spec, required this.message, this.links = const []});
+  final OnlineSpec? spec;
+  final String message;
+  final List<String> links;
+  bool get ok => spec != null;
+}
+
+/// Pobieranie tekstu strony; wstrzykiwane w testach ścieżki błędu.
+typedef OnlineTextFetcher = Future<String?> Function(Uri uri);
 
 String onlineSpecCacheKey(String manufacturer, String model) {
   final norm = '$manufacturer $model'.toLowerCase().replaceAll(
@@ -455,17 +478,17 @@ Future<String?> _fetchText(HttpClient client, Uri uri) async {
   try {
     final request = await client
         .getUrl(uri)
-        .timeout(const Duration(seconds: 15));
+        .timeout(const Duration(seconds: 10));
     request.headers.set(
       HttpHeaders.userAgentHeader,
       'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/120 Mobile Safari/537.36',
     );
     request.headers.set(HttpHeaders.acceptLanguageHeader, 'pl,en;q=0.8');
-    final response = await request.close().timeout(const Duration(seconds: 15));
+    final response = await request.close().timeout(const Duration(seconds: 10));
     if (response.statusCode < 200 || response.statusCode >= 400) return null;
     final bytes = <int>[];
-    await for (final chunk in response.timeout(const Duration(seconds: 20))) {
+    await for (final chunk in response.timeout(const Duration(seconds: 12))) {
       bytes.addAll(chunk);
       if (bytes.length > 2 * 1024 * 1024) break;
     }
@@ -476,28 +499,58 @@ Future<String?> _fetchText(HttpClient client, Uri uri) async {
 }
 
 /// Szuka strony producenta dla modelu i pobiera specyfikację.
-/// Zwraca null przy braku internetu / braku wyników.
-Future<OnlineSpec?> fetchOnlineSpec({
+/// Zawsze zwraca wynik z komunikatem: specyfikację, linki albo przyczynę
+/// błędu (brak internetu, wyszukiwarka nie odpowiada, walidacja strony).
+Future<OnlineSpecResult> fetchOnlineSpec({
   required String manufacturer,
   required String model,
+  void Function(String stage)? onStage,
+  OnlineTextFetcher? fetcher,
 }) async {
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  Future<String?> fetch(Uri uri) =>
+      fetcher != null ? fetcher(uri) : _fetchText(client, uri);
   try {
-    final query = Uri.encodeQueryComponent(
-      '"$manufacturer $model" specyfikacja dane techniczne producent',
-    );
-    final searchUrls = [
-      Uri.parse('https://html.duckduckgo.com/html/?q=$query'),
-      Uri.parse('https://www.bing.com/search?q=$query'),
+    final name = [manufacturer, model].where((e) => e.trim().isNotEmpty).join(' ');
+    if (name.isEmpty) {
+      return const OnlineSpecResult(
+        message: 'Nie znam producenta ani modelu, więc nie wiem, czego szukać online. Wpisz model ręcznie albo zrób zdjęcie tabliczki.',
+      );
+    }
+    onStage?.call('Szukam strony producenta dla „$name” w wyszukiwarce…');
+    final queries = [
+      '"$name" specyfikacja dane techniczne producent',
+      '$name specifications datasheet',
+      name,
     ];
     var links = <String>[];
-    for (final url in searchUrls) {
-      final html = await _fetchText(client, url);
-      if (html == null) continue;
-      links = extractSearchLinks(html, model: model);
+    var anySearchAnswered = false;
+    for (final q in queries) {
+      final encoded = Uri.encodeQueryComponent(q);
+      final searchUrls = [
+        Uri.parse('https://html.duckduckgo.com/html/?q=$encoded'),
+        Uri.parse('https://lite.duckduckgo.com/lite/?q=$encoded'),
+        Uri.parse('https://www.bing.com/search?q=$encoded'),
+      ];
+      for (final url in searchUrls) {
+        final html = await fetch(url);
+        if (html == null || html.isEmpty) continue;
+        anySearchAnswered = true;
+        final found = extractSearchLinks(html, model: model);
+        for (final l in found) {
+          if (!links.contains(l)) links.add(l);
+        }
+        if (links.any(isManufacturerUrl)) break;
+      }
       if (links.any(isManufacturerUrl)) break;
     }
-    if (links.isEmpty) return null;
+    if (links.isEmpty) {
+      return OnlineSpecResult(
+        message: anySearchAnswered
+            ? 'Wyszukiwarka nie zwróciła strony producenta dla „$name”. Sprawdź zapis modelu z tabliczki i spróbuj ponownie albo zapisz model ręcznie bez specyfikacji.'
+            : 'Nie udało się połączyć z wyszukiwarką. Sprawdź, czy telefon ma internet w tej sieci (brama może nie mieć wyjścia na świat), i spróbuj ponownie. Baza offline działa dalej.',
+      );
+    }
 
     final manufacturerLinks = links
         .where(isManufacturerUrl)
@@ -510,23 +563,34 @@ Future<OnlineSpec?> fetchOnlineSpec({
             .take(4)
             .toList();
     if (candidates.isEmpty) {
-      // Tylko ogólne strony producenta: zwracamy linki, bez pól.
       final fallback = links.where(isManufacturerUrl).take(3).toList();
-      if (fallback.isEmpty) return null;
-      return OnlineSpec(
-        manufacturer: manufacturer,
-        model: model,
-        sourceUrl: fallback.first,
-        sourceName: Uri.parse(fallback.first).host,
-        fetchedAt: DateTime.now().toIso8601String().substring(0, 10),
+      if (fallback.isEmpty) {
+        return OnlineSpecResult(
+          message: 'Znalezione strony to tylko ogólne strony producenta, bez specyfikacji modelu „$name”. Nie pokazuję zgadywanych wartości.',
+          links: links.take(3).toList(),
+        );
+      }
+      return OnlineSpecResult(
+        spec: OnlineSpec(
+          manufacturer: manufacturer,
+          model: model,
+          sourceUrl: fallback.first,
+          sourceName: Uri.parse(fallback.first).host,
+          fetchedAt: DateTime.now().toIso8601String().substring(0, 10),
+          links: fallback,
+        ),
+        message: 'Znaleziono tylko ogólne strony producenta. Otwórz link poniżej, specyfikacji nie odczytano automatycznie.',
         links: fallback,
       );
     }
 
     OnlineSpec? best;
+    var anyPageAnswered = false;
     for (final link in candidates) {
-      final html = await _fetchText(client, Uri.parse(link));
+      onStage?.call('Pobieram stronę producenta: ${Uri.parse(link).host}…');
+      final html = await fetch(Uri.parse(link));
       if (html == null) continue;
+      anyPageAnswered = true;
       final fields = parseSpecPage(
         html,
         manufacturer: manufacturer,
@@ -543,13 +607,17 @@ Future<OnlineSpec?> fetchOnlineSpec({
         fields: fields,
         links: candidates,
       );
-      if (fields.length >= 2) return spec;
+      if (fields.length >= 2) {
+        return OnlineSpecResult(
+          spec: spec,
+          message: 'Pobrano specyfikację ze strony producenta.',
+          links: candidates,
+        );
+      }
       best ??= spec;
       if (best.fields.isEmpty && fields.isNotEmpty) best = spec;
     }
-    // Nie udało się odczytać pól: zwracamy linki do producenta,
-    // bez zgadywania wartości.
-    return best ??
+    final fallbackSpec = best ??
         OnlineSpec(
           manufacturer: manufacturer,
           model: model,
@@ -558,6 +626,17 @@ Future<OnlineSpec?> fetchOnlineSpec({
           fetchedAt: DateTime.now().toIso8601String().substring(0, 10),
           links: candidates,
         );
+    return OnlineSpecResult(
+      spec: fallbackSpec,
+      message: anyPageAnswered
+          ? 'Strona producenta się otworzyła, ale specyfikacji modelu „$name” nie udało się odczytać automatycznie (walidacja odrzuca ogólne strony i pola o złym formacie). Otwórz link do producenta poniżej.'
+          : 'Strony producenta nie odpowiadają. Sprawdź internet i spróbuj ponownie; linki poniżej możesz otworzyć ręcznie.',
+      links: candidates,
+    );
+  } catch (e) {
+    return OnlineSpecResult(
+      message: 'Pobieranie specyfikacji nie powiodło się: $e. Sprawdź internet i spróbuj ponownie. Baza offline działa dalej.',
+    );
   } finally {
     client.close(force: true);
   }

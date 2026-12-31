@@ -157,4 +157,28 @@ void main() {
       isTrue,
     );
   });
+test('pobieranie online bez internetu daje komunikat, nie cisze', () async {
+    final result = await fetchOnlineSpec(
+      manufacturer: 'Cisco',
+      model: 'RV340',
+      fetcher: (_) async => null,
+    );
+    expect(result.spec, isNull);
+    expect(result.message, contains('internet'));
+  });
+
+  test('pobieranie online: ogolna strona producenta daje linki i komunikat', () async {
+    final result = await fetchOnlineSpec(
+      manufacturer: 'TP-Link',
+      model: 'Deco M4',
+      fetcher: (uri) async {
+        if (uri.host.contains('duckduckgo') || uri.host.contains('bing')) {
+          return '<a href="https://www.tp-link.com/pl/support/download/">x</a>';
+        }
+        return null;
+      },
+    );
+    expect(result.message, isNotEmpty);
+    expect(result.spec?.fields ?? const {}, isEmpty);
+  });
 }
