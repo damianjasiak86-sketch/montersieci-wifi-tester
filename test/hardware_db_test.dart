@@ -1,0 +1,125 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:montersieci_wifi_tester/hardware_db.dart';
+
+void main() {
+  tearDown(() {
+    // Aktywna baza jest globalna: po teście wracamy do wbudowanej.
+    activeHardwareDb = hardwareDb;
+    activeHardwareDbVersion = hardwareDbVersion;
+    activeHardwareDbDate = hardwareDbDate;
+    activeHardwareDbSource = 'wbudowana';
+    activeHardwareDbDownloadedAt = null;
+  });
+
+  group('baza ASUS', () {
+    test('ma co najmniej 30 modeli ASUS', () {
+      final asus = hardwareDb.where((e) => e.manufacturer == 'ASUS');
+      expect(asus.length, greaterThanOrEqualTo(30));
+    });
+
+    test('rozpoznaje popularne modele z zapisu UPnP/tabliczki', () {
+      expect(matchHardware('ASUS RT-AX58U')?.model, 'RT-AX58U');
+      expect(matchHardware('RT-AC66U B1')?.model, 'RT-AC66U B1');
+      expect(matchHardware('ASUS ZenWiFi XT8')?.model, 'ZenWiFi XT8');
+      expect(matchHardware('TUF-AX5400')?.model, 'TUF-AX5400');
+      expect(matchHardware('RT-BE58U')?.wifiGeneration, contains('WiFi 7'));
+      expect(matchHardware('ExpertWiFi EBA63')?.poe, contains('802.3af'));
+    });
+
+    test('oznaczenie marketingowe samo nie dopasowuje modelu', () {
+      // AX3000/AC1200 to klasy prędkości wielu producentów, nie model.
+      expect(matchHardware('AX3000'), isNull);
+      expect(matchHardware('AC1200'), isNull);
+    });
+
+    test('każdy ASUS ma panel i link producenta', () {
+      for (final spec in hardwareDb.where((e) => e.manufacturer == 'ASUS')) {
+        expect(spec.defaultPanel, contains('192.168.1.1'), reason: spec.model);
+        expect(spec.manufacturerUrl, contains('asus.com'), reason: spec.model);
+      }
+    });
+  });
+
+  group('baza JSON z internetu', () {
+    String bundleJson({int version = 20270101, int count = 25}) {
+      return jsonEncode({
+        'version': version,
+        'date': '2027-01-01',
+        'models': [
+          for (var i = 0; i < count; i++)
+            {
+              'manufacturer': 'Test',
+              'model': 'Model-$i',
+              'wifiGeneration': 'WiFi 6 (AX3000)',
+              'bandsAndSpeeds': '2,4 GHz do 574 Mb/s',
+              'ports': '4× LAN 1 Gb/s',
+              'defaultPanel': '192.168.1.1',
+              'manufacturerUrl': 'https://example.com',
+              'aliases': ['Model-$i'],
+            },
+        ],
+      });
+    }
+
+    test('parsuje poprawną bazę i wykrywa nowszą wersję', () {
+      final bundle = parseHardwareDbJson(bundleJson());
+      expect(bundle.models.length, 25);
+      expect(isNewerHardwareDb(bundle), isTrue);
+      final older = parseHardwareDbJson(bundleJson(version: 20260101));
+      expect(isNewerHardwareDb(older), isFalse);
+    });
+
+    test('aktywowana baza zastępuje rozpoznawanie', () {
+      final bundle = parseHardwareDbJson(bundleJson());
+      activateHardwareDb(bundle, source: 'pobrana z internetu');
+      expect(activeHardwareDbSource, 'pobrana z internetu');
+      expect(matchHardware('Test Model-3')?.model, 'Model-3');
+      expect(matchHardware('ASUS RT-AX58U'), isNull);
+    });
+
+    test('odrzuca uszkodzony JSON i podejrzanie małą bazę', () {
+      expect(() => parseHardwareDbJson('nie json'), throwsFormatException);
+      expect(
+        () => parseHardwareDbJson(bundleJson(count: 3)),
+        throwsFormatException,
+      );
+      expect(
+        () => parseHardwareDbJson('{"version":1,"date":"2027-01-01"}'),
+        throwsFormatException,
+      );
+    });
+
+    test('odrzuca model bez wymaganych pól i duplikaty', () {
+      final bad = jsonDecode(bundleJson()) as Map<String, dynamic>;
+      (bad['models'] as List).first.remove('model');
+      expect(
+        () => parseHardwareDbJson(jsonEncode(bad)),
+        throwsFormatException,
+      );
+      final dup = jsonDecode(bundleJson()) as Map<String, dynamic>;
+      (dup['models'] as List)[1] = (dup['models'] as List).first;
+      expect(
+        () => parseHardwareDbJson(jsonEncode(dup)),
+        throwsFormatException,
+      );
+    });
+
+    test('wbudowana baza przechodzi własną walidację JSON', () {
+      final raw = jsonEncode(
+        HardwareDbBundle(
+          version: hardwareDbVersion,
+          date: hardwareDbDate,
+          models: hardwareDb,
+        ).toJson(),
+      );
+      final parsed = parseHardwareDbJson(raw);
+      expect(parsed.models.length, hardwareDb.length);
+      expect(
+        parsed.models.where((e) => e.manufacturer == 'ASUS').length,
+        greaterThanOrEqualTo(30),
+      );
+    });
+  });
+}

@@ -1,6 +1,8 @@
+import 'dart:convert';
+
 // Wbudowana baza specyfikacji popularnych w Polsce routerów/AP/mesh.
 // Działa offline. Wartości tylko tam, gdzie są pewne; pole puste =
-// „brak danych”, nie zgadujemy. Źródło: dane producentów, stan 2026-12-28.
+// „brak danych”, nie zgadujemy. Źródło: dane producentów, stan 2026-12-31.
 
 class HardwareSpec {
   const HardwareSpec({
@@ -33,9 +35,146 @@ class HardwareSpec {
   final bool isFirmware;
 
   String get displayName => '$manufacturer $model';
+
+  Map<String, Object?> toJson() => {
+    'manufacturer': manufacturer,
+    'model': model,
+    'wifiGeneration': wifiGeneration,
+    'bandsAndSpeeds': bandsAndSpeeds,
+    'ports': ports,
+    if (poe != null) 'poe': poe,
+    if (power != null) 'power': power,
+    'defaultPanel': defaultPanel,
+    'manufacturerUrl': manufacturerUrl,
+    'aliases': aliases,
+    if (isFirmware) 'isFirmware': true,
+  };
+
+  factory HardwareSpec.fromJson(Map<String, dynamic> json) {
+    String req(String key) {
+      final v = json[key];
+      if (v is! String || v.trim().isEmpty) {
+        throw FormatException('Brak wymaganego pola $key w bazie sprzętu');
+      }
+      return v.trim();
+    }
+
+    final aliasesRaw = json['aliases'] ?? const [];
+    if (aliasesRaw is! List ||
+        aliasesRaw.any((a) => a is! String || a.trim().isEmpty)) {
+      throw const FormatException('Nieprawidłowe aliasy w bazie sprzętu');
+    }
+    final poe = json['poe'];
+    final power = json['power'];
+    if ((poe != null && poe is! String) ||
+        (power != null && power is! String)) {
+      throw const FormatException('Nieprawidłowe pola PoE/zasilania');
+    }
+    return HardwareSpec(
+      manufacturer: req('manufacturer'),
+      model: req('model'),
+      wifiGeneration: req('wifiGeneration'),
+      bandsAndSpeeds: req('bandsAndSpeeds'),
+      ports: req('ports'),
+      poe: poe as String?,
+      power: power as String?,
+      defaultPanel: req('defaultPanel'),
+      manufacturerUrl: req('manufacturerUrl'),
+      aliases: aliasesRaw.cast<String>(),
+      isFirmware: json['isFirmware'] == true,
+    );
+  }
 }
 
-const hardwareDbDate = '2026-12-28';
+const hardwareDbDate = '2026-12-31';
+const hardwareDbVersion = 20261231;
+
+/// Aktywna baza: wbudowana albo nowsza pobrana z internetu i zapisana
+/// lokalnie. Rozpoznawanie zawsze korzysta z aktywnej bazy.
+List<HardwareSpec> activeHardwareDb = hardwareDb;
+int activeHardwareDbVersion = hardwareDbVersion;
+String activeHardwareDbDate = hardwareDbDate;
+String activeHardwareDbSource = 'wbudowana';
+DateTime? activeHardwareDbDownloadedAt;
+
+String get activeHardwareDbDescription {
+  final downloaded = activeHardwareDbDownloadedAt;
+  final when = downloaded == null
+      ? ''
+      : ', pobrana ${downloaded.toIso8601String().substring(0, 10)}';
+  return 'baza $activeHardwareDbSource, wersja $activeHardwareDbVersion '
+      '($activeHardwareDbDate)$when, ${activeHardwareDb.length} modeli';
+}
+
+/// Paczka bazy sprzętu z pliku JSON (repozytorium projektu).
+class HardwareDbBundle {
+  const HardwareDbBundle({
+    required this.version,
+    required this.date,
+    required this.models,
+  });
+  final int version;
+  final String date;
+  final List<HardwareSpec> models;
+
+  Map<String, Object?> toJson() => {
+    'version': version,
+    'date': date,
+    'models': models.map((m) => m.toJson()).toList(),
+  };
+}
+
+/// Parsuje i waliduje bazę JSON. Uszkodzona albo podejrzanie mała baza
+/// rzuca FormatException i nigdy nie zastępuje działającej bazy.
+HardwareDbBundle parseHardwareDbJson(String raw) {
+  final decoded = jsonDecode(raw);
+  if (decoded is! Map<String, dynamic>) {
+    throw const FormatException('Baza sprzętu nie jest obiektem JSON');
+  }
+  final version = decoded['version'];
+  final date = decoded['date'];
+  final modelsRaw = decoded['models'];
+  if (version is! int || version <= 0) {
+    throw const FormatException('Brak wersji bazy sprzętu');
+  }
+  if (date is! String || DateTime.tryParse(date) == null) {
+    throw const FormatException('Brak daty bazy sprzętu');
+  }
+  if (modelsRaw is! List || modelsRaw.length < 20 || modelsRaw.length > 5000) {
+    throw const FormatException('Podejrzana liczba modeli w bazie sprzętu');
+  }
+  final models = <HardwareSpec>[];
+  final seen = <String>{};
+  for (final item in modelsRaw) {
+    if (item is! Map<String, dynamic>) {
+      throw const FormatException('Model w bazie nie jest obiektem JSON');
+    }
+    final spec = HardwareSpec.fromJson(item);
+    final key = '${spec.manufacturer}|${spec.model}'.toLowerCase();
+    if (!seen.add(key)) {
+      throw FormatException('Zduplikowany model w bazie: ${spec.displayName}');
+    }
+    models.add(spec);
+  }
+  return HardwareDbBundle(version: version, date: date, models: models);
+}
+
+/// Czy pobrana baza jest nowsza od aktywnej.
+bool isNewerHardwareDb(HardwareDbBundle bundle) =>
+    bundle.version > activeHardwareDbVersion;
+
+/// Włącza zwalidowaną bazę jako aktywną.
+void activateHardwareDb(
+  HardwareDbBundle bundle, {
+  required String source,
+  DateTime? downloadedAt,
+}) {
+  activeHardwareDb = bundle.models;
+  activeHardwareDbVersion = bundle.version;
+  activeHardwareDbDate = bundle.date;
+  activeHardwareDbSource = source;
+  activeHardwareDbDownloadedAt = downloadedAt;
+}
 
 const List<HardwareSpec> hardwareDb = [
   HardwareSpec(
@@ -158,6 +297,366 @@ const List<HardwareSpec> hardwareDb = [
     defaultPanel: '192.168.1.1 albo router.asus.com',
     manufacturerUrl: 'https://www.asus.com/pl/',
     aliases: ['ZenWiFi XD4', 'XD4'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AC51U',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 433 Mb/s (AC750)',
+    ports: '4× LAN 100 Mb/s, 1× WAN 100 Mb/s, USB 2.0',
+    poe: 'brak',
+    power: '12 V/1 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AC51U', 'AC51U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AC53',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 433 Mb/s (AC750)',
+    ports: '2× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    power: '12 V/1 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AC53', 'AC53'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AC57U',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 2.0',
+    poe: 'brak',
+    power: '12 V/1,5 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AC57U', 'AC57U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AC65P',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.1',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AC65P', 'AC65P'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AC66U B1',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, USB 2.0',
+    poe: 'brak',
+    power: '19 V/1,75 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AC66U B1', 'AC66U B1', 'RT-AC66U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AC85P',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 600 Mb/s + 5 GHz do 1733 Mb/s (AC2400)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.1',
+    poe: 'brak',
+    power: '12 V/2,5 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AC85P', 'AC85P'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AC86U',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 750 Mb/s + 5 GHz do 2167 Mb/s (AC2900)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, USB 2.0',
+    poe: 'brak',
+    power: '19 V/1,75 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AC86U', 'AC86U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AC88U',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 1000 Mb/s + 5 GHz do 2167 Mb/s (AC3100)',
+    ports: '8× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, USB 2.0',
+    poe: 'brak',
+    power: '19 V/2,37 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AC88U', 'AC88U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AC1200',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)',
+    ports: '4× LAN, 1× WAN (100 Mb/s; wersja GU: 1 Gb/s i USB 2.0)',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AC1200', 'RT-AC1200GU', 'RT-AC1200 V2'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AC1500UHP',
+    wifiGeneration: 'WiFi 5',
+    bandsAndSpeeds: '2,4 GHz do 600 Mb/s + 5 GHz do 867 Mb/s (AC1500)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 2.0',
+    poe: 'brak',
+    power: '12 V/1,5 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AC1500UHP', 'AC1500UHP'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AX53U',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)',
+    ports: '3× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB',
+    poe: 'brak',
+    power: '12 V/1,5 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AX53U', 'AX53U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AX55',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AX55', 'AX55'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AX56U',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AX56U', 'AX56U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AX57',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AX57', 'AX57'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AX82U',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AX82U', 'AX82U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AX88U',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 1148 Mb/s + 5 GHz do 4804 Mb/s (AX6000)',
+    ports: '8× LAN 1 Gb/s, 1× WAN 1 Gb/s, 2× USB 3.0',
+    poe: 'brak',
+    power: '19 V/2,37 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AX88U', 'AX88U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AX92U',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 400 Mb/s + 5 GHz do 867 Mb/s + 5 GHz do 4804 Mb/s (AX6100, trójpasmowy)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, USB 2.0',
+    poe: 'brak',
+    power: '19 V/1,75 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AX92U', 'AX92U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-AXE7800',
+    wifiGeneration: 'WiFi 6E',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s + 6 GHz do 2402 Mb/s (AXE7800)',
+    ports: '1× 2,5 Gb/s WAN/LAN, 1× 1 Gb/s WAN/LAN, 3× LAN 1 Gb/s, USB 3.2',
+    poe: 'brak',
+    power: '12 V/3 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-AXE7800', 'AXE7800'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-BE58U',
+    wifiGeneration: 'WiFi 7',
+    bandsAndSpeeds: '2,4 GHz do 688 Mb/s + 5 GHz do 2882 Mb/s (BE3600)',
+    ports: '1× 2,5 Gb/s WAN/LAN, 1× 1 Gb/s WAN/LAN, 3× LAN 1 Gb/s, USB 3.2',
+    poe: 'brak',
+    power: '12 V/2 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-BE58U', 'BE58U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'RT-BE86U',
+    wifiGeneration: 'WiFi 7',
+    bandsAndSpeeds: '2,4 GHz do 1032 Mb/s + 5 GHz do 5764 Mb/s (BE6800)',
+    ports: '1× 10 Gb/s WAN/LAN, 1× 2,5 Gb/s WAN/LAN, 3× LAN 2,5 Gb/s, USB 3.2, USB 2.0',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['RT-BE86U', 'BE86U'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'TUF-AX3000',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.1',
+    poe: 'brak',
+    power: '19 V/1,75 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['TUF-AX3000', 'TUF Gaming AX3000'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'TUF-AX5400',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.2',
+    poe: 'brak',
+    power: '12 V/2,5 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['TUF-AX5400', 'TUF Gaming AX5400'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'TUF-AX6000',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 1148 Mb/s + 5 GHz do 4804 Mb/s (AX6000)',
+    ports: '1× WAN 2,5 Gb/s, 1× LAN 2,5 Gb/s, 4× LAN 1 Gb/s, USB 3.2',
+    poe: 'brak',
+    power: '12 V/2,5 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['TUF-AX6000', 'TUF Gaming AX6000'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'ROG Rapture GT-AX6000',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 1148 Mb/s + 5 GHz do 4804 Mb/s (AX6000)',
+    ports: '2× 2,5 Gb/s (WAN/LAN), 4× LAN 1 Gb/s, USB 3.2, USB 2.0',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['GT-AX6000', 'ROG Rapture GT-AX6000'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'ZenWiFi XD5',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), AiMesh',
+    ports: '1× WAN/LAN 1 Gb/s, 1× LAN 1 Gb/s na węzeł',
+    poe: 'brak',
+    power: '12 V/1,5 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['ZenWiFi XD5', 'XD5'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'ZenWiFi XD6',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400), AiMesh',
+    ports: 'XD6: 1× WAN 1 Gb/s, 3× LAN 1 Gb/s; XD6S: 1× WAN, 1× LAN na węzeł',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['ZenWiFi XD6', 'XD6', 'XD6S'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'ZenWiFi XT8',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s + 5 GHz do 4804 Mb/s (AX6600), AiMesh',
+    ports: '1× WAN 2,5 Gb/s, 3× LAN 1 Gb/s, USB 3.0 na węzeł',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['ZenWiFi XT8', 'XT8', 'ZenWiFi AX'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'ZenWiFi XT9',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s + 5 GHz do 4804 Mb/s (AX7800), AiMesh',
+    ports: '1× WAN 2,5 Gb/s, 3× LAN 1 Gb/s, USB 3.0 na węzeł',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['ZenWiFi XT9', 'XT9'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'ZenWiFi ET8',
+    wifiGeneration: 'WiFi 6E',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s + 6 GHz do 4804 Mb/s (AXE6600), AiMesh',
+    ports: '1× WAN 2,5 Gb/s, 3× LAN 1 Gb/s, USB 3.0 na węzeł',
+    poe: 'brak',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['ZenWiFi ET8', 'ET8'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'ExpertWiFi EBR63',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)',
+    ports: '4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.2, USB 2.0',
+    poe: 'brak',
+    power: '12 V/2 A',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['ExpertWiFi EBR63', 'EBR63'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'ExpertWiFi EBA63',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), punkt dostępowy',
+    ports: '1× 1 Gb/s',
+    poe: 'PoE 802.3af (zasilanie przez Ethernet)',
+    power: '12 V/1,5 A albo PoE 802.3af',
+    defaultPanel: '192.168.1.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/',
+    aliases: ['ExpertWiFi EBA63', 'EBA63'],
   ),
   HardwareSpec(
     manufacturer: 'FRITZ!',
@@ -520,7 +1019,7 @@ HardwareSpec? matchHardware(String? text) {
       .toSet();
   HardwareSpec? best;
   var bestLength = 0;
-  for (final spec in hardwareDb) {
+  for (final spec in activeHardwareDb) {
     if (spec.isFirmware) continue;
     // Warianty zapisu z OpenWrt board_name/modelu: bez nawiasów
     // (np. „GL-AR750S (Slate)” -> „gl-ar750s”), z przecinkami/podkreśleniami
@@ -658,7 +1157,7 @@ AppManagedSystem? appManagedSystem({
 /// Wyszukiwarka modeli w bazie (poprawka ręczna montera).
 List<HardwareSpec> searchHardware(String query) {
   final q = _normalize(query);
-  final models = hardwareDb.where((s) => !s.isFirmware).toList();
+  final models = activeHardwareDb.where((s) => !s.isFirmware).toList();
   if (q.isEmpty) return models;
   return models
       .where(
@@ -712,7 +1211,7 @@ List<OcrCandidate> ocrCandidates(String text) {
       .map(_foldOcr)
       .toList();
   final scored = <(int, OcrCandidate)>[];
-  for (final spec in hardwareDb) {
+  for (final spec in activeHardwareDb) {
     if (spec.isFirmware) continue;
     var best = 0;
     var basis = '';

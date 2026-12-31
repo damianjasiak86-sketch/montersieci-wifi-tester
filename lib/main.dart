@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'devices.dart';
 import 'hardware_db.dart';
+import 'hardware_db_update.dart';
 import 'network_info.dart';
 import 'online_spec.dart';
 import 'router_identity.dart';
@@ -1957,6 +1958,8 @@ class _HardwarePageState extends State<HardwarePage> {
   bool _onlineBusy = false;
   String? _onlineForKey;
   bool _ocrBusy = false;
+  bool _dbBusy = false;
+  String? _dbMessage;
   String? _nameplateSource;
 
   /// Surowy odczyt do diagnostyki: próby logowania i tekst OCR tabliczki.
@@ -1989,6 +1992,16 @@ class _HardwarePageState extends State<HardwarePage> {
     super.initState();
     _identityFingerprint = routerIdentityOf(widget.network).fingerprint;
     _loadSavedRouter();
+    // Baza sprzętu: najpierw ostatnia pobrana z cache, potem sprawdzenie
+    // aktualizacji z internetu co najwyżej raz na dobę. Bez internetu
+    // aplikacja działa dalej na bazie z cache albo wbudowanej.
+    loadCachedHardwareDb().then((_) {
+      if (mounted) setState(() {});
+      return maybeUpdateHardwareDb();
+    }).then((result) {
+      if (!mounted || result == null) return;
+      setState(() => _dbMessage = result.message);
+    });
     // Rozpoznanie bramy od razu po wejściu na ekran, bez dodatkowego
     // dotknięcia: panel WWW (z przekierowaniami) + baner SSH.
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkPanel());
@@ -2342,7 +2355,15 @@ class _HardwarePageState extends State<HardwarePage> {
     String ocrText = '';
     String? photoPath;
     try {
-      final picked = await ImagePicker().pickImage(source: source);
+      // Skalowanie już przy wyborze: pełne zdjęcie z galerii/aparatu
+      // na słabym telefonie (Huawei DRA-L21, Android 8.1) potrafiło
+      // zabić aplikację przy kopiowaniu/OCR (OOM, reset aktywności).
+      final picked = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1920,
+        maxHeight: 1920,
+        imageQuality: 85,
+      );
       if (picked == null) {
         if (mounted) setState(() => _ocrBusy = false);
         return;
@@ -2361,7 +2382,7 @@ class _HardwarePageState extends State<HardwarePage> {
     } catch (e) {
       error =
           'Nie udało się użyć aparatu/galerii albo odczytać zdjęcia. '
-          'Sprawdź zgodę na aparat w ustawieniach telefonu. '
+          'Sprawdź zgodę na aparat i zdjęcia w ustawieniach telefonu. '
           'Aplikacja działa dalej bez zdjęcia tabliczki.';
     }
     if (!mounted) return;
@@ -2718,6 +2739,66 @@ class _HardwarePageState extends State<HardwarePage> {
           'baner SSH oraz nazwa w sieci. Specyfikacja z bazy offline.',
           style: TextStyle(color: muted, fontSize: 14),
         ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Baza modeli sprzętu: $activeHardwareDbDescription',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Aktualna baza pobiera się z internetu (plik w repozytorium '
+                  'projektu), gdy telefon ma połączenie przez bramę klienta. '
+                  'Pobieranie nie wysyła danych klienta ani modelu routera — '
+                  'aplikacja tylko pobiera plik. Bez internetu działa ostatnia '
+                  'pobrana baza albo baza wbudowana. Sprawdzenie automatyczne '
+                  'co najwyżej raz na dobę.',
+                  style: TextStyle(color: muted, fontSize: 13, height: 1.35),
+                ),
+                if (_dbMessage != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _dbMessage!,
+                    style: const TextStyle(color: cyan, fontSize: 13),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _dbBusy
+                      ? null
+                      : () async {
+                          setState(() => _dbBusy = true);
+                          final result = await updateHardwareDb();
+                          if (!mounted) return;
+                          setState(() {
+                            _dbBusy = false;
+                            _dbMessage = result.message;
+                          });
+                        },
+                  icon: _dbBusy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cloud_download_outlined),
+                  label: const Text('Aktualizuj bazę sprzętu'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
         if (_loginError != null) ...[
           const SizedBox(height: 12),
           StageNote(_loginError!),
@@ -2879,7 +2960,7 @@ class _HardwarePageState extends State<HardwarePage> {
                     label: 'Generacja WiFi',
                     value: spec.wifiGeneration,
                     source: DataSource.inferred,
-                    detail: 'specyfikacja producenta z bazy offline',
+                    detail: 'specyfikacja producenta z bazy sprzętu',
                   ),
                   const Divider(height: 1, color: navyBorder),
                   DataRow(
@@ -2919,7 +3000,7 @@ class _HardwarePageState extends State<HardwarePage> {
                     value: spec.manufacturerUrl,
                     source: DataSource.inferred,
                     detail:
-                        'baza offline aplikacji, dane producentów, stan $hardwareDbDate',
+                        'dane producentów, $activeHardwareDbDescription',
                   ),
                 ],
               ),

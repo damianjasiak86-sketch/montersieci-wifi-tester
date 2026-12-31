@@ -659,13 +659,31 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
   }
 
   Future<void> _pickPhoto(ImageSource source) async {
-    final picker = ImagePicker();
-    final picked = await picker.pickImage(
-      source: source,
-      maxWidth: 2000,
-      imageQuality: 80,
-    );
-    if (picked == null) return;
+    // Skalowanie w obu wymiarach i obsługa błędu: na słabym telefonie
+    // (Android 8.1) duże zdjęcie z galerii potrafiło zabić aplikację.
+    XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1920,
+        maxHeight: 1920,
+        imageQuality: 85,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Nie udało się otworzyć galerii/aparatu. Sprawdź zgodę na '
+            'zdjęcia i aparat w ustawieniach telefonu. Pomiar działa '
+            'dalej bez zdjęcia planu.',
+          ),
+          duration: Duration(seconds: 6),
+        ),
+      );
+      return;
+    }
+    if (picked == null) return; // anulowanie wyboru to nie błąd
     final stored = await _service.copyToAppStorage(
       picked.path,
       'plan-${survey.id}.jpg',

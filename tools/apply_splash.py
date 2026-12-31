@@ -65,3 +65,34 @@ if 'MonterSieci: WiFi Tester' not in sb:
     sb=sb.replace('                        </constraints>',cons+'                        </constraints>')
 w("ios/Runner/Base.lproj/LaunchScreen.storyboard",sb)
 print("ok")
+
+# Manifest: flutter create w Codemagic może odtworzyć szablon, więc
+# uprawnienia i largeHeap dokładamy idempotentnie po rekonstrukcji.
+mf = root / "android/app/src/main/AndroidManifest.xml"
+if mf.exists():
+    s = mf.read_text()
+    perms = [
+        ('android.permission.INTERNET', ''),
+        ('android.permission.ACCESS_WIFI_STATE', ''),
+        ('android.permission.CHANGE_WIFI_STATE', ''),
+        ('android.permission.CHANGE_WIFI_MULTICAST_STATE', ''),
+        ('android.permission.ACCESS_NETWORK_STATE', ''),
+        ('android.permission.ACCESS_FINE_LOCATION', ''),
+        ('android.permission.NEARBY_WIFI_DEVICES',
+         ' android:usesPermissionFlags="neverForLocation"'),
+        ('android.permission.READ_EXTERNAL_STORAGE',
+         ' android:maxSdkVersion="32"'),
+    ]
+    for name, extra in perms:
+        if name not in s:
+            s = s.replace(
+                '<application',
+                f'<uses-permission android:name="{name}"{extra} />\n    <application',
+                1,
+            )
+    if 'android:largeHeap' not in s:
+        s = s.replace('<application', '<application\n        android:largeHeap="true"', 1)
+    if 'android:usesCleartextTraffic' not in s:
+        s = s.replace('<application', '<application\n        android:usesCleartextTraffic="true"', 1)
+    mf.write_text(s)
+    print("manifest ok")

@@ -1,0 +1,998 @@
+{
+  "version": 20261231,
+  "date": "2026-12-31",
+  "models": [
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer AX55",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": []
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer C6",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": []
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer BE550",
+      "wifiGeneration": "WiFi 7",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2880 Mb/s + 6 GHz do 5760 Mb/s (BE9300)",
+      "ports": "4× LAN 2,5 Gb/s, 1× WAN 2,5 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": []
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Deco X50",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), mesh",
+      "ports": "3× 1 Gb/s (WAN/LAN automatycznie) na węzeł",
+      "poe": "brak (wersja Deco X50-PoE ma PoE)",
+      "defaultPanel": "aplikacja Deco, zwykle 192.168.68.1",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Deco X50",
+        "X50"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Deco M4",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), mesh",
+      "ports": "2× 1 Gb/s (WAN/LAN automatycznie) na węzeł",
+      "poe": "brak",
+      "power": "12 V/1,2 A",
+      "defaultPanel": "aplikacja Deco, zwykle 192.168.68.1",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Deco M4",
+        "Deco M4R",
+        "M4R",
+        "M4R 1.0"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Deco M5",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 400 Mb/s + 5 GHz do 867 Mb/s (AC1300), mesh",
+      "ports": "2× 1 Gb/s (WAN/LAN automatycznie) na węzeł",
+      "poe": "brak",
+      "power": "12 V/1,2 A",
+      "defaultPanel": "aplikacja Deco, zwykle 192.168.68.1",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Deco M5",
+        "Deco M5R",
+        "M5R"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Deco E4",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), mesh",
+      "ports": "2× 100 Mb/s (WAN/LAN automatycznie) na węzeł",
+      "poe": "brak",
+      "defaultPanel": "aplikacja Deco, zwykle 192.168.68.1",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Deco E4",
+        "Deco E4R",
+        "E4R"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Deco S4",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200), mesh",
+      "ports": "2× 1 Gb/s (WAN/LAN automatycznie) na węzeł",
+      "poe": "brak",
+      "defaultPanel": "aplikacja Deco, zwykle 192.168.68.1",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Deco S4",
+        "Deco S4R",
+        "S4R"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX58U",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX58U",
+        "AX58U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX86U",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 861 Mb/s + 5 GHz do 4804 Mb/s (AX5700)",
+      "ports": "4× LAN 1 Gb/s, 1× 2,5 Gb/s (WAN/LAN), 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX86U",
+        "AX86U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "ZenWiFi XD4",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800), AiMesh",
+      "ports": "1× LAN 1 Gb/s, 1× WAN 1 Gb/s na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "ZenWiFi XD4",
+        "XD4"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC51U",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 433 Mb/s (AC750)",
+      "ports": "4× LAN 100 Mb/s, 1× WAN 100 Mb/s, USB 2.0",
+      "poe": "brak",
+      "power": "12 V/1 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC51U",
+        "AC51U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC53",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 433 Mb/s (AC750)",
+      "ports": "2× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "power": "12 V/1 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC53",
+        "AC53"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC57U",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 2.0",
+      "poe": "brak",
+      "power": "12 V/1,5 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC57U",
+        "AC57U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC65P",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.1",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC65P",
+        "AC65P"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC66U B1",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, USB 2.0",
+      "poe": "brak",
+      "power": "19 V/1,75 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC66U B1",
+        "AC66U B1",
+        "RT-AC66U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC85P",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 1733 Mb/s (AC2400)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.1",
+      "poe": "brak",
+      "power": "12 V/2,5 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC85P",
+        "AC85P"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC86U",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 750 Mb/s + 5 GHz do 2167 Mb/s (AC2900)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, USB 2.0",
+      "poe": "brak",
+      "power": "19 V/1,75 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC86U",
+        "AC86U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC88U",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 1000 Mb/s + 5 GHz do 2167 Mb/s (AC3100)",
+      "ports": "8× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, USB 2.0",
+      "poe": "brak",
+      "power": "19 V/2,37 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC88U",
+        "AC88U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC1200",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "4× LAN, 1× WAN (100 Mb/s; wersja GU: 1 Gb/s i USB 2.0)",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC1200",
+        "RT-AC1200GU",
+        "RT-AC1200 V2"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC1500UHP",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 867 Mb/s (AC1500)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 2.0",
+      "poe": "brak",
+      "power": "12 V/1,5 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC1500UHP",
+        "AC1500UHP"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX53U",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB",
+      "poe": "brak",
+      "power": "12 V/1,5 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX53U",
+        "AX53U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX55",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX55",
+        "AX55"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX56U",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX56U",
+        "AX56U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX57",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX57",
+        "AX57"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX82U",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX82U",
+        "AX82U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX88U",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 1148 Mb/s + 5 GHz do 4804 Mb/s (AX6000)",
+      "ports": "8× LAN 1 Gb/s, 1× WAN 1 Gb/s, 2× USB 3.0",
+      "poe": "brak",
+      "power": "19 V/2,37 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX88U",
+        "AX88U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AX92U",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 400 Mb/s + 5 GHz do 867 Mb/s + 5 GHz do 4804 Mb/s (AX6100, trójpasmowy)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, USB 2.0",
+      "poe": "brak",
+      "power": "19 V/1,75 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AX92U",
+        "AX92U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AXE7800",
+      "wifiGeneration": "WiFi 6E",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s + 6 GHz do 2402 Mb/s (AXE7800)",
+      "ports": "1× 2,5 Gb/s WAN/LAN, 1× 1 Gb/s WAN/LAN, 3× LAN 1 Gb/s, USB 3.2",
+      "poe": "brak",
+      "power": "12 V/3 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AXE7800",
+        "AXE7800"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-BE58U",
+      "wifiGeneration": "WiFi 7",
+      "bandsAndSpeeds": "2,4 GHz do 688 Mb/s + 5 GHz do 2882 Mb/s (BE3600)",
+      "ports": "1× 2,5 Gb/s WAN/LAN, 1× 1 Gb/s WAN/LAN, 3× LAN 1 Gb/s, USB 3.2",
+      "poe": "brak",
+      "power": "12 V/2 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-BE58U",
+        "BE58U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-BE86U",
+      "wifiGeneration": "WiFi 7",
+      "bandsAndSpeeds": "2,4 GHz do 1032 Mb/s + 5 GHz do 5764 Mb/s (BE6800)",
+      "ports": "1× 10 Gb/s WAN/LAN, 1× 2,5 Gb/s WAN/LAN, 3× LAN 2,5 Gb/s, USB 3.2, USB 2.0",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-BE86U",
+        "BE86U"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "TUF-AX3000",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.1",
+      "poe": "brak",
+      "power": "19 V/1,75 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "TUF-AX3000",
+        "TUF Gaming AX3000"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "TUF-AX5400",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.2",
+      "poe": "brak",
+      "power": "12 V/2,5 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "TUF-AX5400",
+        "TUF Gaming AX5400"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "TUF-AX6000",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 1148 Mb/s + 5 GHz do 4804 Mb/s (AX6000)",
+      "ports": "1× WAN 2,5 Gb/s, 1× LAN 2,5 Gb/s, 4× LAN 1 Gb/s, USB 3.2",
+      "poe": "brak",
+      "power": "12 V/2,5 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "TUF-AX6000",
+        "TUF Gaming AX6000"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "ROG Rapture GT-AX6000",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 1148 Mb/s + 5 GHz do 4804 Mb/s (AX6000)",
+      "ports": "2× 2,5 Gb/s (WAN/LAN), 4× LAN 1 Gb/s, USB 3.2, USB 2.0",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "GT-AX6000",
+        "ROG Rapture GT-AX6000"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "ZenWiFi XD5",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), AiMesh",
+      "ports": "1× WAN/LAN 1 Gb/s, 1× LAN 1 Gb/s na węzeł",
+      "poe": "brak",
+      "power": "12 V/1,5 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "ZenWiFi XD5",
+        "XD5"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "ZenWiFi XD6",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 4804 Mb/s (AX5400), AiMesh",
+      "ports": "XD6: 1× WAN 1 Gb/s, 3× LAN 1 Gb/s; XD6S: 1× WAN, 1× LAN na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "ZenWiFi XD6",
+        "XD6",
+        "XD6S"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "ZenWiFi XT8",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s + 5 GHz do 4804 Mb/s (AX6600), AiMesh",
+      "ports": "1× WAN 2,5 Gb/s, 3× LAN 1 Gb/s, USB 3.0 na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "ZenWiFi XT8",
+        "XT8",
+        "ZenWiFi AX"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "ZenWiFi XT9",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s + 5 GHz do 4804 Mb/s (AX7800), AiMesh",
+      "ports": "1× WAN 2,5 Gb/s, 3× LAN 1 Gb/s, USB 3.0 na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "ZenWiFi XT9",
+        "XT9"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "ZenWiFi ET8",
+      "wifiGeneration": "WiFi 6E",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s + 6 GHz do 4804 Mb/s (AXE6600), AiMesh",
+      "ports": "1× WAN 2,5 Gb/s, 3× LAN 1 Gb/s, USB 3.0 na węzeł",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "ZenWiFi ET8",
+        "ET8"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "ExpertWiFi EBR63",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.2, USB 2.0",
+      "poe": "brak",
+      "power": "12 V/2 A",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "ExpertWiFi EBR63",
+        "EBR63"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "ExpertWiFi EBA63",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000), punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "PoE 802.3af (zasilanie przez Ethernet)",
+      "power": "12 V/1,5 A albo PoE 802.3af",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "ExpertWiFi EBA63",
+        "EBA63"
+      ]
+    },
+    {
+      "manufacturer": "FRITZ!",
+      "model": "FRITZ!Box 7590 AX",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 2400 Mb/s (AX3000)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, DSL",
+      "poe": "brak",
+      "defaultPanel": "192.168.178.1 albo fritz.box",
+      "manufacturerUrl": "https://pl.avm.de/",
+      "aliases": [
+        "7590 AX",
+        "FRITZ!Box 7590"
+      ]
+    },
+    {
+      "manufacturer": "FRITZ!",
+      "model": "FRITZ!Box 7530 AX",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 1200 Mb/s (AX1800)",
+      "ports": "4× LAN 1 Gb/s (LAN1 może być WAN), DSL",
+      "poe": "brak",
+      "defaultPanel": "192.168.178.1 albo fritz.box",
+      "manufacturerUrl": "https://pl.avm.de/",
+      "aliases": [
+        "7530 AX",
+        "FRITZ!Box 7530"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "Orbi RBK752",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 600 + 5 GHz do 1200 + 5 GHz do 2400 Mb/s (AX4200), mesh",
+      "ports": "router: 3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo orbilogin.com",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "Orbi RBK752",
+        "RBR750",
+        "RBK752"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "Nighthawk RAX50",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 4800 Mb/s (AX5400)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "RAX50",
+        "Nighthawk RAX50"
+      ]
+    },
+    {
+      "manufacturer": "Xiaomi",
+      "model": "Router AX3000",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.31.1 albo miwifi.com",
+      "manufacturerUrl": "https://www.mi.com/pl/",
+      "aliases": [
+        "Xiaomi AX3000",
+        "RA80",
+        "Mi Router AX3000"
+      ]
+    },
+    {
+      "manufacturer": "Xiaomi",
+      "model": "Mi Router 4A Gigabit",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "2× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.31.1 albo miwifi.com",
+      "manufacturerUrl": "https://www.mi.com/pl/",
+      "aliases": [
+        "Mi Router 4A",
+        "R4A"
+      ]
+    },
+    {
+      "manufacturer": "Huawei",
+      "model": "AX3",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "4× 1 Gb/s (WAN/LAN automatycznie)",
+      "poe": "brak",
+      "defaultPanel": "192.168.3.1",
+      "manufacturerUrl": "https://consumer.huawei.com/pl/",
+      "aliases": [
+        "Huawei AX3",
+        "WS7100"
+      ]
+    },
+    {
+      "manufacturer": "Mercusys",
+      "model": "MR70X",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "2× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo mwlogin.net",
+      "manufacturerUrl": "https://www.mercusys.com/pl/",
+      "aliases": [
+        "MR70X"
+      ]
+    },
+    {
+      "manufacturer": "Tenda",
+      "model": "RX9 Pro",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s (AX3000)",
+      "ports": "3× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tendawifi.com",
+      "manufacturerUrl": "https://www.tendacn.com/pl/",
+      "aliases": [
+        "RX9 Pro",
+        "RX9"
+      ]
+    },
+    {
+      "manufacturer": "Ubiquiti",
+      "model": "UniFi U6 Pro",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 573 Mb/s + 5 GHz do 4800 Mb/s, punkt dostępowy",
+      "ports": "1× 1 Gb/s",
+      "poe": "PoE 802.3af (zasilanie przez Ethernet)",
+      "defaultPanel": "kontroler UniFi (AP nie ma własnego panelu WWW)",
+      "manufacturerUrl": "https://ui.com/pl/",
+      "aliases": [
+        "U6 Pro",
+        "U6-Pro"
+      ]
+    },
+    {
+      "manufacturer": "Ubiquiti",
+      "model": "UniFi Dream Machine",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 1733 Mb/s (AC1733)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 (UniFi OS)",
+      "manufacturerUrl": "https://ui.com/pl/",
+      "aliases": [
+        "Dream Machine",
+        "UDM"
+      ]
+    },
+    {
+      "manufacturer": "MikroTik",
+      "model": "hAP ax2",
+      "wifiGeneration": "WiFi 6",
+      "bandsAndSpeeds": "2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s (AX1800)",
+      "ports": "5× 1 Gb/s (ether1 zwykle WAN)",
+      "poe": "PoE-in pasywne 18-28 V (ether1)",
+      "defaultPanel": "192.168.88.1 (WebFig/WinBox)",
+      "manufacturerUrl": "https://mikrotik.com/",
+      "aliases": [
+        "hAP ax2",
+        "C52iG"
+      ]
+    },
+    {
+      "manufacturer": "MikroTik",
+      "model": "hAP ac2",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 867 Mb/s (AC1200)",
+      "ports": "5× 1 Gb/s (ether1 zwykle WAN)",
+      "poe": "PoE-in pasywne 18-28 V (ether1)",
+      "defaultPanel": "192.168.88.1 (WebFig/WinBox)",
+      "manufacturerUrl": "https://mikrotik.com/",
+      "aliases": [
+        "hAP ac2",
+        "RBD52G"
+      ]
+    },
+    {
+      "manufacturer": "D-Link",
+      "model": "DIR-853",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 400 Mb/s + 5 GHz do 867 Mb/s (AC1300)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1",
+      "manufacturerUrl": "https://www.dlink.com/pl/pl/",
+      "aliases": [
+        "DIR-853"
+      ]
+    },
+    {
+      "manufacturer": "Sophos",
+      "model": "XG Firewall (SFOS)",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — firewall, punkty dostępowe osobno",
+      "ports": "zależne od sprzętu albo maszyny wirtualnej",
+      "poe": "brak danych",
+      "defaultPanel": "https://adres-bramy:4444",
+      "manufacturerUrl": "https://www.sophos.com/",
+      "aliases": [
+        "Sophos XG",
+        "Sophos Firewall",
+        "SFOS",
+        "Sophos"
+      ]
+    },
+    {
+      "manufacturer": "OPNsense",
+      "model": "OPNsense (firewall)",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — firewall, punkty dostępowe osobno",
+      "ports": "zależne od sprzętu albo maszyny wirtualnej",
+      "poe": "brak danych",
+      "defaultPanel": "https://192.168.1.1",
+      "manufacturerUrl": "https://opnsense.org/",
+      "aliases": [
+        "OPNsense"
+      ]
+    },
+    {
+      "manufacturer": "Netgate",
+      "model": "pfSense (firewall)",
+      "wifiGeneration": "brak (brama/firewall, WiFi osobno)",
+      "bandsAndSpeeds": "nie dotyczy — firewall, punkty dostępowe osobno",
+      "ports": "zależne od sprzętu albo maszyny wirtualnej",
+      "poe": "brak danych",
+      "defaultPanel": "https://192.168.1.1",
+      "manufacturerUrl": "https://www.pfsense.org/",
+      "aliases": [
+        "pfSense"
+      ]
+    },
+    {
+      "manufacturer": "MikroTik",
+      "model": "RouterOS (brama)",
+      "wifiGeneration": "zależna od modelu (brama/firewall)",
+      "bandsAndSpeeds": "zależne od modelu urządzenia",
+      "ports": "zależne od modelu urządzenia",
+      "poe": "brak danych",
+      "defaultPanel": "192.168.88.1 (WebFig/WinBox)",
+      "manufacturerUrl": "https://mikrotik.com/",
+      "aliases": [
+        "RouterOS",
+        "ROSSSH"
+      ]
+    },
+    {
+      "manufacturer": "Ubiquiti",
+      "model": "UniFi Gateway",
+      "wifiGeneration": "brak (brama, WiFi z punktów dostępowych)",
+      "bandsAndSpeeds": "nie dotyczy — brama, punkty dostępowe osobno",
+      "ports": "zależne od modelu (USG/UXG/UCG)",
+      "poe": "brak danych",
+      "defaultPanel": "UniFi OS / kontroler UniFi",
+      "manufacturerUrl": "https://ui.com/pl/",
+      "aliases": [
+        "UniFi Gateway",
+        "USG",
+        "UXG",
+        "Cloud Gateway"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer C7",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, 2× USB",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net (OpenWrt: 192.168.1.1)",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer C7",
+        "C7 v2",
+        "C7 v5"
+      ]
+    },
+    {
+      "manufacturer": "TP-Link",
+      "model": "Archer A7",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 450 Mb/s + 5 GHz do 1300 Mb/s (AC1750)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, 2× USB",
+      "poe": "brak",
+      "defaultPanel": "192.168.0.1 albo tplinkwifi.net (OpenWrt: 192.168.1.1)",
+      "manufacturerUrl": "https://www.tp-link.com/pl/",
+      "aliases": [
+        "Archer A7"
+      ]
+    },
+    {
+      "manufacturer": "GL.iNet",
+      "model": "GL-MT300N-V2 (Mango)",
+      "wifiGeneration": "WiFi 4",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s",
+      "ports": "1× LAN 100 Mb/s, 1× WAN 100 Mb/s, USB",
+      "poe": "brak (zasilanie USB-C/micro USB zależnie od wersji)",
+      "defaultPanel": "192.168.8.1 (OpenWrt/LuCI: 192.168.1.1)",
+      "manufacturerUrl": "https://www.gl-inet.com/",
+      "aliases": [
+        "GL-MT300N-V2",
+        "MT300N-V2",
+        "Mango"
+      ]
+    },
+    {
+      "manufacturer": "GL.iNet",
+      "model": "GL-AR750S (Slate)",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 300 Mb/s + 5 GHz do 433 Mb/s (AC750)",
+      "ports": "2× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB, microSD",
+      "poe": "brak (zasilanie USB-C)",
+      "defaultPanel": "192.168.8.1 (OpenWrt/LuCI: 192.168.1.1)",
+      "manufacturerUrl": "https://www.gl-inet.com/",
+      "aliases": [
+        "GL-AR750S",
+        "AR750S",
+        "Slate"
+      ]
+    },
+    {
+      "manufacturer": "Linksys",
+      "model": "WRT3200ACM",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 2600 Mb/s (AC3200)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, eSATA",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 (OpenWrt: 192.168.1.1)",
+      "manufacturerUrl": "https://www.linksys.com/pl/",
+      "aliases": [
+        "WRT3200ACM",
+        "WRT3200"
+      ]
+    },
+    {
+      "manufacturer": "Netgear",
+      "model": "Nighthawk R7800",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 800 Mb/s + 5 GHz do 1733 Mb/s (AC2600)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, 2× USB 3.0, eSATA",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo routerlogin.net (OpenWrt: 192.168.1.1)",
+      "manufacturerUrl": "https://www.netgear.com/pl/",
+      "aliases": [
+        "R7800",
+        "Nighthawk R7800"
+      ]
+    },
+    {
+      "manufacturer": "ASUS",
+      "model": "RT-AC68U",
+      "wifiGeneration": "WiFi 5",
+      "bandsAndSpeeds": "2,4 GHz do 600 Mb/s + 5 GHz do 1300 Mb/s (AC1900)",
+      "ports": "4× LAN 1 Gb/s, 1× WAN 1 Gb/s, USB 3.0, USB 2.0",
+      "poe": "brak",
+      "defaultPanel": "192.168.1.1 albo router.asus.com",
+      "manufacturerUrl": "https://www.asus.com/pl/",
+      "aliases": [
+        "RT-AC68U",
+        "AC68U"
+      ]
+    },
+    {
+      "manufacturer": "OpenWrt",
+      "model": "OpenWrt (LuCI)",
+      "wifiGeneration": "zależna od sprzętu",
+      "bandsAndSpeeds": "zależne od sprzętu, na którym działa OpenWrt",
+      "ports": "zależne od sprzętu",
+      "poe": "brak danych",
+      "defaultPanel": "192.168.1.1, panel LuCI /cgi-bin/luci",
+      "manufacturerUrl": "https://openwrt.org/",
+      "aliases": [
+        "OpenWrt",
+        "LuCI"
+      ],
+      "isFirmware": true
+    }
+  ]
+}
