@@ -18,6 +18,7 @@ const _cacheKey = 'hardwareDb:cacheJson';
 const _cacheAtKey = 'hardwareDb:downloadedAt';
 const _lastCheckKey = 'hardwareDb:lastCheckAt';
 const _userModelsKey = 'hardwareDb:userModelsJson';
+const _proposalsKey = 'hardwareDb:sharedProposalsJson';
 
 class HardwareDbUpdateResult {
   const HardwareDbUpdateResult({
@@ -131,18 +132,59 @@ Future<void> loadUserHardwareDb() async {
   }
 }
 
-Future<void> _saveUserHardwareDb() => LocalStore.set(
+Future<void> saveUserHardwareDb() => LocalStore.set(
   _userModelsKey,
   jsonEncode(userHardwareDb.map((m) => m.toJson()).toList()),
 );
 
 Future<void> addUserHardwareSpec(HardwareSpec spec) async {
   upsertUserHardwareSpec(spec);
-  await _saveUserHardwareDb();
+  await saveUserHardwareDb();
 }
 
 Future<bool> deleteUserHardwareSpec(String manufacturer, String model) async {
   final removed = removeUserHardwareSpec(manufacturer, model);
-  if (removed) await _saveUserHardwareDb();
+  if (removed) await saveUserHardwareDb();
   return removed;
+}
+
+/// Status propozycji do wspólnej bazy, zapisywany lokalnie per model:
+/// klucz „producent|model” -> {status: przygotowana/wysłana, date}.
+/// Sama propozycja trafia do repozytorium jako zgłoszenie do
+/// zatwierdzenia przez właściciela; aplikacja nie zapisuje bezpośrednio
+/// do wspólnej bazy.
+Future<Map<String, Map<String, String>>> loadSharedDbProposals() async {
+  final raw = await LocalStore.get(_proposalsKey);
+  if (raw == null || raw.isEmpty) return {};
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) return {};
+    return {
+      for (final e in decoded.entries)
+        if (e.value is Map<String, dynamic>)
+          e.key: {
+            for (final f in (e.value as Map<String, dynamic>).entries)
+              f.key: '${f.value}',
+          },
+    };
+  } catch (_) {
+    return {};
+  }
+}
+
+String sharedProposalKey(String manufacturer, String model) =>
+    '$manufacturer|$model'.toLowerCase();
+
+Future<void> markSharedDbProposal(
+  String manufacturer,
+  String model, {
+  required String status,
+  required String date,
+}) async {
+  final proposals = await loadSharedDbProposals();
+  proposals[sharedProposalKey(manufacturer, model)] = {
+    'status': status,
+    'date': date,
+  };
+  await LocalStore.set(_proposalsKey, jsonEncode(proposals));
 }

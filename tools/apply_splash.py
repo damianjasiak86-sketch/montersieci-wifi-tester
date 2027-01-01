@@ -94,5 +94,19 @@ if mf.exists():
         s = s.replace('<application', '<application\n        android:largeHeap="true"', 1)
     if 'android:usesCleartextTraffic' not in s:
         s = s.replace('<application', '<application\n        android:usesCleartextTraffic="true"', 1)
+    if 'fileprovider' not in s:
+        provider = (
+            '<provider android:name="androidx.core.content.FileProvider" '
+            'android:authorities="${applicationId}.fileprovider" '
+            'android:exported="false" android:grantUriPermissions="true">'
+            '<meta-data android:name="android.support.FILE_PROVIDER_PATHS" '
+            'android:resource="@xml/file_paths" /></provider>\n    '
+        )
+        s = s.replace('</application>', provider + '</application>', 1)
     mf.write_text(s)
     print("manifest ok")
+w("android/app/src/main/res/xml/file_paths.xml", """<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="exports" path="exports/" />
+</paths>
+""")

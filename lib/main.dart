@@ -14,6 +14,7 @@ import 'hardware_db_update.dart';
 import 'network_info.dart';
 import 'online_spec.dart';
 import 'router_identity.dart';
+import 'settings_page.dart';
 import 'survey.dart';
 import 'survey_page.dart';
 
@@ -325,8 +326,13 @@ class _HomeShellState extends State<HomeShell> {
         onScanResult: (result) => setState(() => _scanResult = result),
         onRefreshNetwork: _refresh,
       ),
-      HardwarePage(network: _network, scanResult: _scanResult),
+      HardwarePage(
+        network: _network,
+        scanResult: _scanResult,
+        onOpenSettings: () => setState(() => _tab = 5),
+      ),
       const ReportPage(),
+      SettingsPage(active: _tab == 5),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -416,6 +422,10 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(
             icon: Icon(Icons.description_outlined),
             label: 'Raport',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            label: 'Ustawienia',
           ),
         ],
       ),
@@ -2015,10 +2025,15 @@ class HardwarePage extends StatefulWidget {
     super.key,
     required this.network,
     required this.scanResult,
+    this.onOpenSettings,
   });
 
   final CurrentNetwork? network;
   final ScanResult? scanResult;
+
+  /// Baza sprzętu (eksport/import, wspólna baza) jest w Ustawieniach;
+  /// na ekranie Sprzęt zostaje tylko krótki skrót.
+  final VoidCallback? onOpenSettings;
 
   @override
   State<HardwarePage> createState() => _HardwarePageState();
@@ -2062,7 +2077,6 @@ class _HardwarePageState extends State<HardwarePage> {
   String? _onlineStatus;
   String? _onlineDiagnostic;
   bool _ocrBusy = false;
-  bool _dbBusy = false;
   String? _dbMessage;
   String? _nameplateSource;
 
@@ -3214,10 +3228,8 @@ class _HardwarePageState extends State<HardwarePage> {
                     ),
                   if (alreadyInUserDb)
                     OutlinedButton.icon(
-                      onPressed: () => _deleteUserDbEntry(
-                        displayManufacturer,
-                        displayModel,
-                      ),
+                      onPressed: () =>
+                          _deleteUserDbEntry(displayManufacturer, displayModel),
                       icon: const Icon(Icons.library_books_outlined),
                       label: const Text('Usuń z bazy danych'),
                       style: OutlinedButton.styleFrom(
@@ -3489,52 +3501,19 @@ class _HardwarePageState extends State<HardwarePage> {
         ),
         const SizedBox(height: 12),
         Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Baza modeli sprzętu: $activeHardwareDbDescription',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (_dbMessage != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _dbMessage!,
-                    style: const TextStyle(color: cyan, fontSize: 13),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: _dbBusy
-                      ? null
-                      : () async {
-                          setState(() => _dbBusy = true);
-                          final result = await updateHardwareDb();
-                          if (!mounted) return;
-                          setState(() {
-                            _dbBusy = false;
-                            _dbMessage = result.message;
-                          });
-                        },
-                  icon: _dbBusy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.cloud_download_outlined),
-                  label: const Text('Aktualizuj bazę sprzętu'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                ),
-              ],
+          child: ListTile(
+            leading: const Icon(Icons.storage_outlined, color: cyan),
+            title: Text(
+              'Baza modeli sprzętu: ${activeHardwareDb.length} modeli',
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
+            subtitle: Text(
+              _dbMessage ??
+                  'Eksport, import i wspólna baza: zakładka Ustawienia',
+              style: const TextStyle(color: muted, fontSize: 13),
+            ),
+            trailing: const Icon(Icons.chevron_right, color: cyan),
+            onTap: widget.onOpenSettings,
           ),
         ),
         if (_loginError != null) ...[

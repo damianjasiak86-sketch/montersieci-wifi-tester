@@ -4,8 +4,11 @@ import NetworkExtension
 import UIKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate,
+  UIDocumentPickerDelegate
+{
   private let locationManager = CLLocationManager()
+  private var pendingPickResult: FlutterResult?
 
   override func application(
     _ application: UIApplication,
@@ -56,12 +59,79 @@ import UIKit
           try? FileManager.default.removeItem(atPath: path)
         }
         result(nil)
+      case "shareTextFile":
+        let args = call.arguments as? [String: Any]
+        result(
+          self?.shareTextFile(
+            name: args?["fileName"] as? String,
+            content: args?["content"] as? String) ?? false)
+      case "pickTextFile":
+        self?.pickTextFile(result: result)
       case "getNetworkInfo":
         self?.collectNetworkInfo(result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  // Eksport bazy: plik tymczasowy do systemowego arkusza udostepniania.
+  private func shareTextFile(name: String?, content: String?) -> Bool {
+    guard let name = name, let content = content else { return false }
+    let safeName = name.replacingOccurrences(
+      of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
+    let url = FileManager.default.temporaryDirectory
+      .appendingPathComponent(safeName)
+    do {
+      try content.write(to: url, atomically: true, encoding: .utf8)
+    } catch {
+      return false
+    }
+    guard let root = window?.rootViewController else { return false }
+    let sheet = UIActivityViewController(
+      activityItems: [url], applicationActivities: nil)
+    sheet.popoverPresentationController?.sourceView = root.view
+    root.present(sheet, animated: true)
+    return true
+  }
+
+  // Import bazy: systemowy wybor pliku, tresc wraca do Darta.
+  private func pickTextFile(result: @escaping FlutterResult) {
+    if pendingPickResult != nil {
+      result(nil)
+      return
+    }
+    guard let root = window?.rootViewController else {
+      result(nil)
+      return
+    }
+    pendingPickResult = result
+    let picker = UIDocumentPickerViewController(
+      documentTypes: ["public.json", "public.text", "public.data"],
+      in: .import)
+    picker.delegate = self
+    root.present(picker, animated: true)
+  }
+
+  func documentPicker(
+    _ controller: UIDocumentPickerViewController,
+    didPickDocumentsAt urls: [URL]
+  ) {
+    let result = pendingPickResult
+    pendingPickResult = nil
+    guard let url = urls.first,
+      let data = try? Data(contentsOf: url), data.count <= 2_000_000,
+      let text = String(data: data, encoding: .utf8)
+    else {
+      result?(nil)
+      return
+    }
+    result?(text)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    pendingPickResult?(nil)
+    pendingPickResult = nil
   }
 
   private func copyToAppStorage(source: String?, name: String?) -> String? {

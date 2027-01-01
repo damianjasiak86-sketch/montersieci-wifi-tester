@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.wifi.WifiManager
+import android.net.Uri
+import androidx.core.content.FileProvider
 import android.os.Build
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -25,6 +27,7 @@ import kotlin.math.abs
 class MainActivity : FlutterActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var pendingPickResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -96,6 +99,12 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread { result.success(dest) }
                         }
                     }
+                    "shareTextFile" -> {
+                        val name = call.argument<String>("fileName")
+                        val content = call.argument<String>("content")
+                        result.success(shareTextFile(name, content))
+                    }
+                    "pickTextFile" -> pickTextFile(result)
                     "deleteAppFile" -> {
                         val path = call.argument<String>("path")
                         executor.execute {
@@ -455,6 +464,75 @@ class MainActivity : FlutterActivity() {
             }
         } catch (e: SecurityException) {
             emptyList()
+        }
+    }
+
+    /** Udostępnia plik tekstowy (eksport bazy) przez systemowy arkusz. */
+    private fun shareTextFile(name: String?, content: String?): Boolean {
+        if (name == null || content == null) return false
+        return try {
+            val dir = File(cacheDir, "exports")
+            if (!dir.exists()) dir.mkdirs()
+            val file = File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+            file.writeText(content)
+            val uri = FileProvider.getUriForFile(
+                this, "$packageName.fileprovider", file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, name)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Eksport bazy MonterSieci"))
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Wybór pliku importu bazy przez systemowy selektor dokumentów. */
+    private fun pickTextFile(result: MethodChannel.Result) {
+        if (pendingPickResult != null) {
+            result.success(null)
+            return
+        }
+        pendingPickResult = result
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, 7101)
+        } catch (e: Exception) {
+            pendingPickResult = null
+            result.success(null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 7101) return
+        val result = pendingPickResult ?: return
+        pendingPickResult = null
+        val uri: Uri? = if (resultCode == RESULT_OK) data?.data else null
+        if (uri == null) {
+            result.success(null)
+            return
+        }
+        executor.execute {
+            val text = try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val bytes = input.readBytes()
+                    if (bytes.size > 2_000_000) null
+                    else String(bytes, Charsets.UTF_8)
+                }
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread { result.success(text) }
         }
     }
 
