@@ -598,6 +598,8 @@ void main() {
     test('adresy etapów ASUS: pełne ścieżki bez pustego znaku zapytania', () {
       final https = Uri(scheme: 'https', host: '192.168.50.1', port: 8443);
       final http = Uri(scheme: 'http', host: '192.168.50.1', port: 80);
+      expect(asusStageUri(https, '/Main_Login.asp').toString(),
+          'https://192.168.50.1:8443/Main_Login.asp');
       expect(asusStageUri(https, '/get_Nonce.cgi').toString(),
           'https://192.168.50.1:8443/get_Nonce.cgi');
       expect(asusStageUri(https, '/login_v2.cgi').toString(),

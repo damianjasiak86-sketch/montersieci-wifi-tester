@@ -3218,16 +3218,33 @@ Future<RouterLoginResult?> _loginAsus(
 
     for (final startBase in bases) {
       var base = startBase;
+      // Panel ASUS zaczyna się od formularza /Main_Login.asp (na HTTPS
+      // 8443 to adres podany przez montera); stamtąd obsługujemy ekran
+      // wyboru bezpieczne/niebezpieczne i ciasteczka formularza.
+      final startUri = asusStageUri(base, '/Main_Login.asp');
       var home = await _panelRequest(
-        client, 'GET', base, userAgent: browserUa,
+        client, 'GET', startUri, userAgent: browserUa,
         timeout: const Duration(seconds: 15),
         returnError: true,
       );
       diag.add(
-        'ASUS etap panel: ${asusSafeDiagUri(base)} '
+        'ASUS etap panel: ${asusSafeDiagUri(startUri)} '
         '${home?.diagStatus ?? 'brak odpowiedzi'}'
         '${home == null ? '' : ', tytuł: ${_htmlTitle(home.body) ?? 'brak'}'}',
       );
+      if (home == null || home.error != null || home.status >= 400) {
+        // Starsze panele mogą nie mieć Main_Login.asp: zapasowo korzeń.
+        final rootHome = await _panelRequest(
+          client, 'GET', asusStageUri(base, '/'), userAgent: browserUa,
+          timeout: const Duration(seconds: 15),
+          returnError: true,
+        );
+        diag.add(
+          'ASUS etap panel (korzeń): ${asusSafeDiagUri(asusStageUri(base, '/'))} '
+          '${rootHome?.diagStatus ?? 'brak odpowiedzi'}',
+        );
+        if (rootHome != null && rootHome.error == null) home = rootHome;
+      }
       if (home == null || home.error != null) continue;
 
       // Przekierowania i ekran wyboru połączenia, maks. 4 kroki.
