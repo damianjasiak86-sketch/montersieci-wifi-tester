@@ -86,8 +86,8 @@ class HardwareSpec {
   }
 }
 
-const hardwareDbDate = '2026-12-31';
-const hardwareDbVersion = 20261232;
+const hardwareDbDate = '2027-01-01';
+const hardwareDbVersion = 20270101;
 
 /// Aktywna baza: wbudowana albo nowsza pobrana z internetu i zapisana
 /// lokalnie. Rozpoznawanie zawsze korzysta z aktywnej bazy.
@@ -1104,7 +1104,7 @@ const List<HardwareSpec> hardwareDb = [
     poe: 'brak',
     defaultPanel: '192.168.0.1 albo tplinkwifi.net',
     manufacturerUrl: 'https://www.tp-link.com/pl/',
-    aliases: ['Deco X20'],
+    aliases: ['Deco X20', 'X20R'],
   ),
   HardwareSpec(
     manufacturer: 'TP-Link',
@@ -1115,7 +1115,7 @@ const List<HardwareSpec> hardwareDb = [
     poe: 'brak',
     defaultPanel: '192.168.0.1 albo tplinkwifi.net',
     manufacturerUrl: 'https://www.tp-link.com/pl/',
-    aliases: ['Deco X60'],
+    aliases: ['Deco X60', 'X60R'],
   ),
   HardwareSpec(
     manufacturer: 'TP-Link',
@@ -1126,7 +1126,7 @@ const List<HardwareSpec> hardwareDb = [
     poe: 'brak',
     defaultPanel: '192.168.0.1 albo tplinkwifi.net',
     manufacturerUrl: 'https://www.tp-link.com/pl/',
-    aliases: ['Deco X90'],
+    aliases: ['Deco X90', 'X90R'],
   ),
   HardwareSpec(
     manufacturer: 'TP-Link',
@@ -1137,7 +1137,7 @@ const List<HardwareSpec> hardwareDb = [
     poe: 'brak',
     defaultPanel: '192.168.0.1 albo tplinkwifi.net',
     manufacturerUrl: 'https://www.tp-link.com/pl/',
-    aliases: ['Deco XE75'],
+    aliases: ['Deco XE75', 'XE75R'],
   ),
   HardwareSpec(
     manufacturer: 'TP-Link',
@@ -1148,7 +1148,7 @@ const List<HardwareSpec> hardwareDb = [
     poe: 'brak',
     defaultPanel: '192.168.0.1 albo tplinkwifi.net',
     manufacturerUrl: 'https://www.tp-link.com/pl/',
-    aliases: ['Deco BE65'],
+    aliases: ['Deco BE65', 'BE65R'],
   ),
   HardwareSpec(
     manufacturer: 'TP-Link',
@@ -1379,7 +1379,7 @@ const List<HardwareSpec> hardwareDb = [
     poe: 'brak',
     defaultPanel: '192.168.1.1 albo routerlogin.net',
     manufacturerUrl: 'https://www.netgear.com/pl/',
-    aliases: ['Orbi RBK353', 'RBK353', 'RBR350'],
+    aliases: ['Orbi RBK353', 'RBK353', 'RBR350', 'RBS350'],
   ),
   HardwareSpec(
     manufacturer: 'Netgear',
@@ -1391,7 +1391,7 @@ const List<HardwareSpec> hardwareDb = [
     poe: 'brak',
     defaultPanel: '192.168.1.1 albo routerlogin.net',
     manufacturerUrl: 'https://www.netgear.com/pl/',
-    aliases: ['Orbi RBK753', 'RBK753', 'RBR750'],
+    aliases: ['Orbi RBK753', 'RBK753', 'RBR750', 'RBS750'],
   ),
   HardwareSpec(
     manufacturer: 'Netgear',
@@ -1403,7 +1403,7 @@ const List<HardwareSpec> hardwareDb = [
     poe: 'brak',
     defaultPanel: '192.168.1.1 albo routerlogin.net',
     manufacturerUrl: 'https://www.netgear.com/pl/',
-    aliases: ['Orbi RBK852', 'RBK852', 'RBR850'],
+    aliases: ['Orbi RBK852', 'RBK852', 'RBR850', 'RBS850'],
   ),
   HardwareSpec(
     manufacturer: 'D-Link',
@@ -1548,7 +1548,7 @@ const List<HardwareSpec> hardwareDb = [
     poe: 'brak',
     defaultPanel: '192.168.1.1',
     manufacturerUrl: 'https://www.linksys.com/',
-    aliases: ['Velop MX4200'],
+    aliases: ['Velop MX4200', 'MX4200', 'MX8400', 'MX12600'],
   ),
   HardwareSpec(
     manufacturer: 'Linksys',
@@ -1560,7 +1560,7 @@ const List<HardwareSpec> hardwareDb = [
     poe: 'brak',
     defaultPanel: '192.168.1.1',
     manufacturerUrl: 'https://www.linksys.com/',
-    aliases: ['Velop WHW03'],
+    aliases: ['Velop WHW03', 'WHW03', 'WHW0301', 'WHW0302', 'WHW0303'],
   ),
   HardwareSpec(
     manufacturer: 'Mercusys',
@@ -3251,6 +3251,21 @@ String? matchManufacturer(String? text) {
     'fritzbox': 'FRITZ! (AVM)',
     'tendawifi': 'Tenda',
     'mwlogin': 'Mercusys',
+    'livebox': 'Orange Livebox',
+    'connect box': 'UPC/Virgin Media Connect Box',
+    'speedport': 'Telekom Speedport',
+    'zxhn': 'ZTE',
+    'sagemcom': 'Sagemcom',
+    'technicolor': 'Technicolor',
+    'arcadyan': 'Arcadyan',
+    'sercomm': 'Sercomm',
+    'compal': 'Compal',
+    'arris': 'Arris',
+    'nokia': 'Nokia',
+    'zte': 'ZTE',
+    'play': 'Play',
+    'vectra': 'Vectra',
+    'netia': 'Netia',
   };
   for (final entry in brands.entries) {
     if (t.contains(entry.key)) return entry.value;
@@ -3411,7 +3426,13 @@ List<OcrCandidate> ocrCandidates(String text) {
     var basis = '';
     for (final candidate in _modelVariants(spec)) {
       final needle = _normalizeOcr(candidate);
-      if (needle.length >= 4 && haystack.contains(needle)) {
+      final shortToken = needle.length == 3 &&
+          text
+              .toLowerCase()
+              .split(RegExp(r'[^a-z0-9]+'))
+              .map(_foldOcr)
+              .contains(needle);
+      if ((needle.length >= 4 && haystack.contains(needle)) || shortToken) {
         final score = 100 + needle.length;
         if (score > best) {
           best = score;
@@ -3514,6 +3535,12 @@ const _brandNames = <String, String>{
   'totolink': 'TOTOLINK',
   'netis': 'Netis',
   'alfa': 'Alfa Network',
+  'play': 'Play',
+  'vectra': 'Vectra',
+  'netia': 'Netia',
+  'upc': 'UPC',
+  'virgin media': 'Virgin Media',
+  'telekom': 'Telekom',
 };
 
 String? _brandIn(String text) {
@@ -3654,10 +3681,30 @@ ExtractedModel? extractModelFromText(String? text) {
     }
   }
 
+  // Operatorzy w Polsce: FunBox 6, Livebox 6, Connect Box, Speedport.
+  final operator = RegExp(
+    r'(FunBox|Livebox|Connect Box|Speedport)[\s\-_]*([0-9]+(?:\.[0-9]+)?)',
+    caseSensitive: false,
+  ).firstMatch(clean);
+  if (operator != null) {
+    final name = operator.group(1)!;
+    return ExtractedModel(
+      manufacturer: _brandIn(clean) ??
+          (name.toLowerCase().contains('box') &&
+                  !name.toLowerCase().contains('connect')
+              ? 'Orange'
+              : null),
+      model: '$name ${operator.group(2)}',
+      basis: 'model operatora odczytany z tekstu/SSID',
+    );
+  }
+
   // 3) Znane serie bez marki w tekście: Archer/Deco/Orbi/Nighthawk/hAP…
   final series = RegExp(
     r'\b(Archer|Deco|Orbi|Nighthawk|ZenWiFi|hAP|FRITZ!Box|FunBox|'
-    r'Speedport|Livebox)\s+([A-Za-z0-9][A-Za-z0-9\-]{1,16}'
+    r'Speedport|Livebox|Connect Box|ZXHN|F@st|CGA|CH7465|CH7466|'
+    r'G-24[0-9]{2}[A-Z]?|H[0-9]{3}[A-Z]?|EG[0-9]{4}[A-Z]?)'
+    r'[\s\-]+([A-Za-z0-9][A-Za-z0-9\-]{0,16}'
     r'(?:\s+(?:Pro|Plus|Gigabit))?)',
     caseSensitive: false,
   ).firstMatch(clean);

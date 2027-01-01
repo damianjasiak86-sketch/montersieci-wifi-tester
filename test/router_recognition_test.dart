@@ -182,4 +182,57 @@ void main() {
     expect(valueRect.left, greaterThan(labelRect.right));
     expect(valueRect.right, lessThanOrEqualTo(360));
   });
+
+  group('rozpoznanie automatyczne bez podawania modelu', () {
+    test('kod węzła Deco i Orbi z UPnP mapuje na nazwę handlową', () {
+      expect(matchHardware('TP-LINK X20R 1.0')?.model, 'Deco X20');
+      expect(matchHardware('NETGEAR RBS750')?.model, contains('Orbi'));
+      expect(ocrCandidates('Model: M4R Ver 1.0').first.spec.model, 'Deco M4');
+    });
+
+    test('model operatora z tabliczki spoza bazy', () {
+      final e = extractModelFromText(
+        'Orange FunBox 6 Sagemcom Model: FunBox 6 Input 12V',
+      );
+      expect(e?.model, contains('FunBox'));
+      final zte = extractModelFromText('ZTE ZXHN H388X Input 12V');
+      expect(zte?.manufacturer, 'ZTE');
+      expect(zte?.model, contains('H388X'));
+    });
+
+    test('panel producenta: pola JS/XML i wersja sprzętowa', () {
+      final asus = parsePanelPage(
+        "productid='RT-AX58U'; firmware='3.0.0.4'; hw_version='A1';",
+        basis: 'test',
+      );
+      expect(asus?.model, 'RT-AX58U');
+      expect(asus?.boardName, contains('A1'));
+      final dlink = parsePanelPage(
+        '<GetDeviceSettings><ModelName>DIR-853</ModelName>'
+        '<FirmwareVersion>1.20</FirmwareVersion></GetDeviceSettings>',
+        basis: 'test',
+      );
+      expect(dlink?.model, 'DIR-853');
+    });
+
+    test('identifyRouter łączy SSID, porty i usługi', () {
+      final ident = identifyRouter(
+        ssid: 'Orange_FunBox6-1234',
+        gateway: '192.168.1.1',
+        openPorts: const [80, 443],
+        services: const ['_http._tcp'],
+      );
+      expect(ident.model, contains('FunBox'));
+      final mikrotik = identifyRouter(openPorts: const [8291]);
+      expect(mikrotik.manufacturer, 'MikroTik');
+      expect(mikrotik.model, isNull);
+    });
+
+    test('favicon hash stabilny i diagnostyka bez hasła', () {
+      expect(faviconHashOf([1, 2, 3]), faviconHashOf([1, 2, 3]));
+      expect(faviconHashOf([1, 2, 3]), isNot(faviconHashOf([1, 2, 4])));
+      final d = sanitizeDiagnostic('login_passwd=sekret token=abc');
+      expect(d, isNot(contains('sekret')));
+    });
+  });
 }

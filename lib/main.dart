@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'devices.dart';
 import 'hardware_db.dart';
+import 'help_header.dart';
 import 'hardware_db_update.dart';
 import 'network_info.dart';
 import 'online_spec.dart';
@@ -663,9 +664,19 @@ class StartPage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Expanded(
-                child: Text(
-                  'SSID sieci:',
-                  style: TextStyle(color: muted, fontSize: 14),
+                child: HelpHeader(
+                  title: 'SSID sieci:',
+                  fontSize: 14,
+                  helpTitle: 'Ekran Start',
+                  helpText:
+                      'Wartości są oznaczone źródłem: zmierzone, wykryte, '
+                      'wnioskowane albo niedostępne na tym telefonie. '
+                      'DNS innych urządzeń jest wnioskowane z DHCP — telefon '
+                      'bezpośrednio ich nie widzi. Starszy Android i iOS '
+                      'mogą nie udostępniać generacji WiFi, zabezpieczeń, '
+                      'kanału ani siły sygnału; aplikacja wtedy pisze to '
+                      'wprost i nie zgaduje. Pełna ocena sieci powstaje '
+                      'dopiero po punktach pomiaru zasięgu.',
                 ),
               ),
               if (loading)
@@ -811,14 +822,6 @@ class StartPage extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text(
-                'DNS innych urządzeń jest wnioskowane z DHCP — telefon '
-                'bezpośrednio ich nie widzi.',
-                style: TextStyle(color: muted, fontSize: 13),
               ),
             ),
             const SizedBox(height: 12),
@@ -1438,21 +1441,18 @@ class _DevicesPageState extends State<DevicesPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(14),
         children: [
-          const Text(
-            'Urządzenia w sieci',
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Urządzenia widoczne z telefonu montera w tej podsieci. '
-            'Skan sprawdza ping, tabelę ARP, NetBIOS, SSDP/UPnP, mDNS, '
-            'WS-Discovery, UDP, LLMNR i porty TCP (z drugą wolniejszą próbą), '
-            'więc komputer bez otwartych portów '
-            'też powinien się pokazać jako obecny w sieci. Uśpione, z firewallem, '
-            'przy izolacji klientów, w sieci gościnnej albo w innej '
-            'podsieci/VLAN mogą się nie pokazać — brak na liście '
-            'nie dowodzi, że ich nie ma.',
-            style: TextStyle(color: muted, fontSize: 14),
+          const HelpHeader(
+            title: 'Urządzenia w sieci',
+            helpTitle: 'Jak działa skan urządzeń',
+            helpText:
+                'Skan widzi urządzenia z podsieci telefonu. Sprawdza ping, '
+                'tabelę ARP, NetBIOS, SSDP/UPnP, mDNS, WS-Discovery, UDP, '
+                'LLMNR i porty TCP, z drugą wolniejszą próbą. Komputer bez '
+                'otwartych portów też powinien pokazać się jako obecny.\n\n'
+                'Ograniczenia: uśpione urządzenia, firewall, izolacja '
+                'klientów, sieć gościnna albo inna podsieć/VLAN mogą ukryć '
+                'urządzenie. Brak na liście nie dowodzi, że go nie ma. '
+                'Bez logowania do urządzeń, nic nie wychodzi do chmury.',
           ),
           const SizedBox(height: 14),
           FilledButton.icon(
@@ -1537,12 +1537,8 @@ class _DevicesPageState extends State<DevicesPage> {
             ),
             if (result.devices.length <= 2)
               const StageNote(
-                'Skan znalazł tylko bramę i ten telefon albo nic więcej. '
-                'Jeśli inne urządzenia są włączone, sprawdź: telefon jest '
-                'w sieci klienta (nie gościnnej), router nie ma włączonej '
-                'izolacji klientów (AP/client isolation), a urządzenia nie '
-                'są w innej podsieci/VLAN. Diagnostyka powyżej pokazuje, '
-                'które metody odpowiedziały — możesz ją skopiować i podesłać.',
+                'Znaleziono tylko bramę i telefon. Sprawdź sieć gościnną, '
+                'izolację klientów i VLAN. Szczegóły pod ? u góry.',
               ),
           ],
           const SizedBox(height: 14),
@@ -1561,17 +1557,11 @@ class _DevicesPageState extends State<DevicesPage> {
           if (result == null && !_scanning)
             const StageNote(
               'Jeszcze nie skanowano. Podłącz telefon do WiFi klienta '
-              'i dotknij „Skanuj urządzenia”. Skan sprawdza ping i tabelę '
-              'ARP (obecność w sieci), NetBIOS (nazwy komputerów Windows), '
-              'SSDP/UPnP, mDNS/Bonjour, WS-Discovery (kamery ONVIF), '
-              'porty TCP i nazwy z odwrotnego DNS. Bez logowania do '
-              'urządzeń, nic nie wychodzi do chmury.',
+              'i dotknij „Skanuj urządzenia”.',
             )
           else if (devices.isEmpty && !_scanning)
             const StageNote(
-              'Nic nie znaleziono dla tego zapytania. Sprawdź, czy telefon '
-              'jest w sieci klienta, i spróbuj ponownie — urządzenia uśpione '
-              'albo w innej podsieci/VLAN mogą się nie pokazać.',
+              'Nic nie znaleziono dla tego zapytania.',
             )
           else
             for (final device in devices) ...[
@@ -2469,13 +2459,33 @@ class _HardwarePageState extends State<HardwarePage> {
                     style: const TextStyle(fontSize: 14, height: 1.35),
                   ),
                 ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: ocrText.isEmpty
+                      ? null
+                      : () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          await Clipboard.setData(
+                            ClipboardData(text: ocrText),
+                          );
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text('Skopiowano tekst z tabliczki.'),
+                            ),
+                          );
+                        },
+                  icon: const Icon(Icons.copy_outlined),
+                  label: const Text('Kopiuj odczytany tekst'),
+                ),
                 const SizedBox(height: 14),
                 if (candidates.isEmpty && extracted == null)
                   const Text(
-                    'Nie dopasowano modelu do bazy sprzętu. Tekst ze zdjęcia '
+                    'Nie dopasowano modelu do bazy sprzętu. Zrób zdjęcie '
+                    'jeszcze raz: tabliczka ostra, bez odblasków, napis '
+                    'z modelem wypełnia większość kadru. Tekst ze zdjęcia '
                     'jest zapisany w sekcji „Diagnostyka rozpoznania” na '
                     'ekranie Sprzęt — skopiuj go i podeślij Mario, albo '
-                    'wybierz model ręcznie z wyszukiwarki poniżej.',
+                    'wpisz model ręcznie i dotknij Szukaj.',
                     style: TextStyle(fontSize: 15, height: 1.35),
                   )
                 else ...[
@@ -2734,6 +2744,46 @@ class _HardwarePageState extends State<HardwarePage> {
     }
   }
 
+  String _recognitionDiagnostic({
+    required RouterIdentification ident,
+    required String? manufacturer,
+    required String? model,
+    required HardwareSpec? spec,
+    required NetworkDevice? gatewayDevice,
+  }) {
+    final net = widget.network;
+    String v(Object? value) =>
+        value == null || '$value'.trim().isEmpty ? 'brak' : '$value';
+    return [
+      'SSID: ${v(net?.ssid)}',
+      'BSSID: ${v(net?.bssid)}',
+      'brama: ${v(net?.gateway)}',
+      'MAC bramy: ${v(_gatewayMac ?? gatewayDevice?.macAddress)}',
+      'UPnP producent: ${v(gatewayDevice?.manufacturer)}',
+      'UPnP model: ${v(gatewayDevice?.modelName)}',
+      'UPnP nazwa: ${v(gatewayDevice?.friendlyName)}',
+      'hostname: ${v(gatewayDevice?.hostname)}',
+      'typ UPnP: ${v(gatewayDevice?.upnpDeviceType)}',
+      'usługi mDNS/SSDP: ${v(gatewayDevice?.services.join(', '))}',
+      'otwarte porty: ${v(gatewayDevice?.openPorts.join(', '))}',
+      'panel WWW: ${v(_panelInfo?.displayText)}',
+      'panel ścieżka/status: ${v(_panelInfo?.path)} / ${v(_panelInfo?.statusCode)}',
+      'panel przekierowanie: ${v(_panelInfo?.redirectLocation)}',
+      'panel ciasteczka: ${v(_panelInfo?.cookieNames)}',
+      'favicon: ${v(_panelInfo?.faviconHash)}',
+      'baner SSH: ${v(_gatewayInfo?.sshBanner)}',
+      'rozpoznany producent: ${v(manufacturer)} '
+          '(pewność ${v(ident.manufacturerConfidence)}: ${v(ident.manufacturerBasis)})',
+      'rozpoznany model: ${v(model)} '
+          '(pewność ${v(ident.modelConfidence)}: ${v(ident.modelBasis)})',
+      'oprogramowanie: ${v(ident.firmware?.displayName)}',
+      'dopasowanie do bazy: ${v(spec?.displayName)}',
+      'baza sprzętu: $activeHardwareDbDescription',
+      'specyfikacja online: ${v(_onlineStatus)}'
+          '${_onlineSpec == null ? '' : ' źródło ${_onlineSpec!.sourceUrl}'}',
+    ].join('\n');
+  }
+
   @override
   Widget build(BuildContext context) {
     final net = widget.network;
@@ -2754,6 +2804,11 @@ class _HardwarePageState extends State<HardwarePage> {
       sshBanner: _gatewayInfo?.sshBanner,
       macAddress: gatewayDevice?.macAddress,
       bssid: net?.bssid,
+      ssid: net?.ssid,
+      gateway: net?.gateway,
+      services: gatewayDevice?.services ?? const [],
+      openPorts: gatewayDevice?.openPorts ?? const [],
+      upnpDeviceType: gatewayDevice?.upnpDeviceType,
     );
     // Zapisany model pokazujemy tylko dla bieżącej sieci i tylko do
     // rozpoczęcia logowania. Po zalogowaniu liczy się wyłącznie odczyt
@@ -2825,16 +2880,22 @@ class _HardwarePageState extends State<HardwarePage> {
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        const Text(
-          'Sprzęt klienta',
-          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Rozpoznawanie routera/AP bez logowania: opis UPnP/SSDP bramy, '
-          'panel WWW z przekierowaniami (tytuł, nagłówki, certyfikat), '
-          'baner SSH oraz nazwa w sieci. Specyfikacja z bazy offline.',
-          style: TextStyle(color: muted, fontSize: 14),
+        const HelpHeader(
+          title: 'Sprzęt klienta',
+          helpTitle: 'Jak działa rozpoznawanie sprzętu',
+          helpText:
+              'Aplikacja sama ustala router trzema drogami: z sieci '
+              '(UPnP/SSDP, mDNS, hostname, panel WWW, SSH, MAC/OUI, SSID, '
+              'porty), po zalogowaniu do routera (tylko odczyt, hasło nie '
+              'jest zapisywane) oraz ze zdjęcia tabliczki (OCR na '
+              'telefonie). Producent, model i oprogramowanie mają osobną '
+              'pewność i podstawę.\n\n'
+              'Baza modeli pobiera się z internetu jako plik z repozytorium '
+              'projektu i działa potem offline. Pobieranie nie wysyła '
+              'danych klienta ani modelu routera. Specyfikacja online '
+              'pochodzi tylko ze strony producenta. Systemy mesh '
+              'zarządzane aplikacją producenta, np. Deco, nie mają panelu '
+              'WWW do logowania.',
         ),
         const SizedBox(height: 12),
         Card(
@@ -2849,16 +2910,6 @@ class _HardwarePageState extends State<HardwarePage> {
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                   ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Aktualna baza pobiera się z internetu (plik w repozytorium '
-                  'projektu), gdy telefon ma połączenie przez bramę klienta. '
-                  'Pobieranie nie wysyła danych klienta ani modelu routera — '
-                  'aplikacja tylko pobiera plik. Bez internetu działa ostatnia '
-                  'pobrana baza albo baza wbudowana. Sprawdzenie automatyczne '
-                  'co najwyżej raz na dobę.',
-                  style: TextStyle(color: muted, fontSize: 13, height: 1.35),
                 ),
                 if (_dbMessage != null) ...[
                   const SizedBox(height: 8),
@@ -3403,7 +3454,7 @@ class _HardwarePageState extends State<HardwarePage> {
               'OCR działa na telefonie, zdjęcie nie jest wysyłane do chmury.',
           style: const TextStyle(color: muted, fontSize: 13),
         ),
-        if (_loginDiagnostic != null || _ocrDiagnostic != null) ...[
+        if (true) ...[
           const SizedBox(height: 16),
           const Text(
             'Diagnostyka rozpoznania',
@@ -3411,9 +3462,7 @@ class _HardwarePageState extends State<HardwarePage> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Surowy odczyt z logowania i zdjęcia tabliczki (bez hasła). '
-            'Jeśli router nadal nie jest rozpoznany, skopiuj ten tekst '
-            'i podeślij go Mario.',
+            'Bez hasła. Skopiuj i podeślij Mario, gdy model jest nieznany.',
             style: TextStyle(color: muted, fontSize: 14, height: 1.35),
           ),
           const SizedBox(height: 10),
@@ -3423,7 +3472,23 @@ class _HardwarePageState extends State<HardwarePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Text(
+                    'Sygnały z sieci i dopasowanie:',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    _recognitionDiagnostic(
+                      ident: ident,
+                      manufacturer: manufacturer,
+                      model: model,
+                      spec: spec,
+                      gatewayDevice: gatewayDevice,
+                    ),
+                    style: const TextStyle(fontSize: 13, height: 1.35),
+                  ),
                   if (_loginDiagnostic != null) ...[
+                    const Divider(height: 20, color: navyBorder),
                     const Text(
                       'Logowanie do routera — próby i odpowiedzi panelu:',
                       style: TextStyle(fontWeight: FontWeight.w700),
@@ -3451,6 +3516,8 @@ class _HardwarePageState extends State<HardwarePage> {
                   OutlinedButton.icon(
                     onPressed: () async {
                       final text = [
+                        'Sygnały z sieci i dopasowanie:\n'
+                            '${_recognitionDiagnostic(ident: ident, manufacturer: manufacturer, model: model, spec: spec, gatewayDevice: gatewayDevice)}',
                         if (_loginDiagnostic != null)
                           'Logowanie do routera:\n$_loginDiagnostic',
                         if (_ocrDiagnostic != null)
@@ -3499,8 +3566,7 @@ class _HardwarePageState extends State<HardwarePage> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Jeśli rozpoznanie jest błędne albo modelu nie ma w bazie, '
-          'wybierz go ręcznie. Wybór zapisuje się na telefonie.',
+          'Tylko gdy rozpoznanie jest błędne albo modelu nie ma w bazie.',
           style: TextStyle(color: muted, fontSize: 14),
         ),
         const SizedBox(height: 10),
@@ -3550,7 +3616,6 @@ class _HardwarePageState extends State<HardwarePage> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Przy OpenWrt model często da się ustalić tylko z tabliczki. '
           'Wpis zapisuje się na telefonie jako dane ręczne.',
           style: TextStyle(color: muted, fontSize: 14),
         ),

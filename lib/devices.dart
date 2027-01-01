@@ -1733,6 +1733,8 @@ class PanelInfo {
     this.redirectLocation,
     this.bodyText,
     this.path,
+    this.faviconHash,
+    this.statusCode,
   });
   final String? title;
   final String? server;
@@ -1748,6 +1750,8 @@ class PanelInfo {
   /// wskazówek typu LuCI/OpenWrt; nie pokazujemy go w UI wprost.
   final String? bodyText;
   final String? path;
+  final String? faviconHash;
+  final int? statusCode;
 
   String get allText => [
     title,
@@ -1759,6 +1763,7 @@ class PanelInfo {
     redirectLocation,
     bodyText,
     path,
+    faviconHash,
   ].whereType<String>().join(' ').trim();
 
   /// Czytelny opis do UI.
@@ -1768,6 +1773,7 @@ class PanelInfo {
       if (server != null) 'serwer: $server',
       if (realm != null) 'realm: $realm',
       if (certSubject != null) 'certyfikat: $certSubject',
+      if (faviconHash != null) 'favicon: $faviconHash',
     ];
     return parts.isEmpty ? 'brak tytułu/nagłówków' : parts.join(' · ');
   }
@@ -1789,6 +1795,10 @@ Future<PanelInfo?> fetchPanelInfo(String gatewayIp) async {
     ('https', 8443, '/'),
     ('https', 4444, '/'),
     ('http', 8000, '/'),
+    ('http', 80, '/currentsetting.htm'),
+    ('http', 80, '/api/device/information'),
+    ('http', 80, '/cgi-bin/luci/api/xqsystem/init_info'),
+    ('http', 80, '/getBasicInformation'),
   ];
   PanelInfo? best;
   for (final (scheme, port, path) in attempts) {
@@ -1871,6 +1881,7 @@ Future<PanelInfo?> _fetchPanelOnce(
       redirectLocation: location ?? metaRefresh,
       bodyText: body.isEmpty ? null : body,
       path: path,
+      statusCode: response.statusCode,
     );
 
     // Przekierowanie (typowe HTTP -> HTTPS na routerze): idź za nim
@@ -1904,6 +1915,7 @@ Future<PanelInfo?> _fetchPanelOnce(
             redirectLocation: info.redirectLocation,
             bodyText: followed.bodyText ?? info.bodyText,
             path: followed.path ?? info.path,
+            statusCode: followed.statusCode ?? info.statusCode,
           );
         }
       }
@@ -1956,16 +1968,67 @@ class GatewayInfo {
   String get allText => '${panel?.allText ?? ''} ${sshBanner ?? ''}'.trim();
 }
 
+String faviconHashOf(List<int> bytes) {
+  var hash = 0x811c9dc5;
+  for (final b in bytes) {
+    hash ^= b;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return 'fnv1a-${hash.toRadixString(16).padLeft(8, '0')}-${bytes.length}B';
+}
+
+Future<String?> fetchFaviconHash(String gatewayIp) async {
+  for (final (scheme, port) in const [('http', 80), ('https', 443)]) {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 2)
+      ..badCertificateCallback = (cert, host, p) => true;
+    try {
+      final req = await client
+          .getUrl(Uri(scheme: scheme, host: gatewayIp, port: port, path: '/favicon.ico'))
+          .timeout(const Duration(seconds: 2));
+      final resp = await req.close().timeout(const Duration(seconds: 2));
+      if (resp.statusCode >= 400) continue;
+      final bytes = <int>[];
+      await for (final chunk in resp.timeout(const Duration(seconds: 2))) {
+        bytes.addAll(chunk);
+        if (bytes.length > 131072) break;
+      }
+      if (bytes.isNotEmpty) return faviconHashOf(bytes);
+    } catch (_) {
+    } finally {
+      client.close(force: true);
+    }
+  }
+  return null;
+}
+
 /// Pełne rozpoznanie bramy bez logowania: panel WWW + baner SSH.
 Future<GatewayInfo> fetchGatewayInfo(String gatewayIp) async {
   final results = await Future.wait([
     fetchPanelInfo(gatewayIp),
     fetchSshBanner(gatewayIp),
+    fetchFaviconHash(gatewayIp),
   ]);
-  return GatewayInfo(
-    panel: results[0] as PanelInfo?,
-    sshBanner: results[1] as String?,
-  );
+  var panel = results[0] as PanelInfo?;
+  final favicon = results[2] as String?;
+  if (favicon != null) {
+    panel = PanelInfo(
+      title: panel?.title,
+      server: panel?.server,
+      realm: panel?.realm,
+      scheme: panel?.scheme,
+      port: panel?.port,
+      certSubject: panel?.certSubject,
+      certIssuer: panel?.certIssuer,
+      cookieNames: panel?.cookieNames,
+      redirectLocation: panel?.redirectLocation,
+      bodyText: panel?.bodyText,
+      path: panel?.path,
+      faviconHash: favicon,
+      statusCode: panel?.statusCode,
+    );
+  }
+  return GatewayInfo(panel: panel, sshBanner: results[1] as String?);
 }
 
 // ------------------------------------------- firmware vs model (OpenWrt)
@@ -2133,6 +2196,11 @@ RouterIdentification identifyRouter({
   String? sshBanner,
   String? macAddress,
   String? bssid,
+  String? ssid,
+  String? gateway,
+  Iterable<String> services = const [],
+  Iterable<int> openPorts = const [],
+  String? upnpDeviceType,
 }) {
   final upnpText = [
     upnpManufacturer,
@@ -2141,7 +2209,8 @@ RouterIdentification identifyRouter({
     hostname,
   ].whereType<String>().join(' ');
   final panelText = '${panel?.allText ?? ''} ${panelServer ?? ''}';
-  final allText = '$upnpText $panelText ${sshBanner ?? ''}';
+  final signalText = '${services.join(' ')} ${openPorts.join(' ')} ${upnpDeviceType ?? ''} ${ssid ?? ''} ${gateway ?? ''}';
+  final allText = '$upnpText $panelText ${sshBanner ?? ''} $signalText';
   final firmware = detectFirmware(allText);
 
   // Model: najpierw UPnP (najpewniejsze), potem hostname/panel/SSH.
@@ -2181,7 +2250,8 @@ RouterIdentification identifyRouter({
   ExtractedModel? extracted;
   if (model == null) {
     extracted = extractModelFromText(
-      '${panel?.title ?? ''} ${hostname ?? ''} ${friendlyName ?? ''}',
+      '${panel?.title ?? ''} ${hostname ?? ''} ${friendlyName ?? ''} '
+      '${ssid ?? ''} ${panel?.bodyText ?? ''}',
     );
     if (extracted != null && detectFirmware(extracted.model) == null) {
       model = extracted.model;
@@ -2215,6 +2285,11 @@ RouterIdentification identifyRouter({
       manufacturerBasis = 'producent z panelu WWW / nazwy w sieci';
       manufacturerConfidence = 'średnia';
     }
+  }
+  if (manufacturer == null && openPorts.contains(8291)) {
+    manufacturer = 'MikroTik';
+    manufacturerBasis = 'wskazówka z otwartego portu WinBox 8291, nie model';
+    manufacturerConfidence = 'średnia';
   }
   if (manufacturer == null) {
     manufacturer = ouiManufacturer(macAddress);
@@ -2421,6 +2496,20 @@ RouterLoginResult? parsePanelPage(String body, {required String basis}) {
     return null;
   }
 
+  String? looseField(List<String> keys) {
+    for (final key in keys) {
+      final patterns = [
+        RegExp('''["']?$key["']?\\s*[:=]\\s*["']?([A-Za-z0-9][A-Za-z0-9 .\\-/]{1,50})["']?''', caseSensitive: false),
+        RegExp('<$key>([^<]{2,60})</$key>', caseSensitive: false),
+      ];
+      for (final pattern in patterns) {
+        final v = pattern.firstMatch(body)?.group(1)?.trim();
+        if (v != null && v.isNotEmpty && v.toLowerCase() != 'null') return v;
+      }
+    }
+    return null;
+  }
+
   var model = jsonField([
     'modelName',
     'deviceModel',
@@ -2432,6 +2521,7 @@ RouterLoginResult? parsePanelPage(String body, {required String basis}) {
     'board_name',
     'boardName',
   ]);
+  model ??= looseField(['productid','modelName','deviceModel','productName','productModel','hardwareModel','routerModel','ModelName','DeviceModel','ProductName']);
   final manufacturerField = jsonField([
     'manufacturer',
     'vendor',
@@ -2468,9 +2558,19 @@ RouterLoginResult? parsePanelPage(String body, {required String basis}) {
       ? null
       : finalModel;
   if (cleanModel == null && manufacturer == null) return null;
+  final hardwareVersion = looseField([
+    'hardwareVersion',
+    'hardware_version',
+    'hwVersion',
+    'hw_version',
+    'HardwareVersion',
+  ]);
   return RouterLoginResult(
     manufacturer: manufacturer,
     model: cleanModel,
+    boardName: hardwareVersion == null
+        ? null
+        : 'wersja sprzętowa $hardwareVersion',
     firmware: firmware ?? detectFirmware(text)?.displayName,
     basis: basis,
   );
@@ -2748,6 +2848,144 @@ Future<RouterLoginResult?> _loginMikrotik(
   }
 }
 
+
+/// Celowane, tylko-do-odczytu endpointy paneli producentów. Próbujemy je
+/// przed ogólnym formularzem, żeby nie zgadywać pól logowania i nie
+/// ryzykować blokady konta wieloma próbami. Hasło idzie wyłącznie do
+/// bramy w sieci lokalnej i nie trafia do diagnostyki.
+Future<RouterLoginResult?> _loginVendorApi(
+  String gateway,
+  String username,
+  String password,
+  List<String> diag,
+) async {
+  final client = _localClient();
+  final basic = 'Basic ${base64Encode(utf8.encode('$username:$password'))}';
+  try {
+    // ASUSWRT: login.cgi + appGet.cgi z productid/firmware.
+    for (final (scheme, port) in const [('http', 80), ('https', 8443)]) {
+      final base = Uri(scheme: scheme, host: gateway, port: port);
+      final login = await _panelRequest(
+        client,
+        'POST',
+        base.resolve('/login.cgi'),
+        body:
+            'login_username=${Uri.encodeQueryComponent(username)}'
+            '&login_passwd=${Uri.encodeQueryComponent(base64Encode(utf8.encode(password)))}',
+        contentType: ContentType('application', 'x-www-form-urlencoded'),
+        headers: {'referer': base.toString()},
+      );
+      if (login == null) continue;
+      final cookies = login.cookies.join('; ');
+      if (cookies.isEmpty) continue;
+      final hook = Uri.encodeQueryComponent(
+        'nvram_get(productid);nvram_get(firmware);nvram_get(buildno);'
+        'nvram_get(extendno);nvram_get(hw_version)',
+      );
+      final status = await _panelRequest(
+        client,
+        'GET',
+        base.resolve('/appGet.cgi?hook=$hook'),
+        headers: {'cookie': cookies, 'referer': base.toString()},
+      );
+      if (status != null && status.status < 400) {
+        final parsed = parsePanelPage(
+          status.body,
+          basis: 'odczytane po zalogowaniu do routera (ASUSWRT), tylko odczyt',
+        );
+        diag.add('ASUSWRT $scheme:$port: status ${status.status}');
+        if (parsed?.model != null) return parsed;
+      }
+    }
+
+    // Endpointy GET z Basic Auth / sesją panelu: Netgear, Huawei,
+    // Xiaomi, FRITZ!Box, Zyxel, Cisco RV, TP-Link/Mercusys/Tenda.
+    const getPaths = [
+      '/currentsetting.htm',
+      '/api/device/information',
+      '/api/system/deviceinfo',
+      '/cgi-bin/luci/api/xqsystem/init_info',
+      '/data.lua?xhr=1&page=overview',
+      '/getBasicInformation',
+      '/api/system/status',
+      '/status.html',
+      '/info.html',
+      '/cgi-bin/webproc?getpage=html/index.html',
+    ];
+    for (final scheme in const ['http', 'https']) {
+      for (final path in getPaths) {
+        final resp = await _panelRequest(
+          client,
+          'GET',
+          Uri(scheme: scheme, host: gateway, path: path),
+          headers: {'authorization': basic},
+        );
+        if (resp == null || resp.status >= 400) continue;
+        final parsed = parsePanelPage(
+          resp.body,
+          basis:
+              'odczytane po zalogowaniu do routera (panel producenta $path), '
+              'tylko odczyt',
+        );
+        if (parsed?.model != null) {
+          diag.add('panel producenta $scheme$path: model odczytany');
+          return parsed;
+        }
+      }
+    }
+
+    // D-Link HNAP oraz Linksys JNAP: zapytania tylko o informacje
+    // o urządzeniu, bez zmian konfiguracji.
+    final hnap = await _panelRequest(
+      client,
+      'POST',
+      Uri(scheme: 'http', host: gateway, path: '/HNAP1/'),
+      body:
+          '<?xml version="1.0" encoding="utf-8"?>'
+          '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">'
+          '<soap:Body><GetDeviceSettings xmlns="http://purenetworks.com/HNAP1/"/>'
+          '</soap:Body></soap:Envelope>',
+      contentType: ContentType('text', 'xml'),
+      headers: {
+        'authorization': basic,
+        'SOAPAction': '"http://purenetworks.com/HNAP1/GetDeviceSettings"',
+      },
+    );
+    if (hnap != null && hnap.status < 400) {
+      final parsed = parsePanelPage(
+        hnap.body,
+        basis: 'odczytane po zalogowaniu do routera (D-Link HNAP), tylko odczyt',
+      );
+      diag.add('D-Link HNAP: status ${hnap.status}');
+      if (parsed?.model != null) return parsed;
+    }
+    final jnap = await _panelRequest(
+      client,
+      'POST',
+      Uri(scheme: 'https', host: gateway, path: '/JNAP/'),
+      body: jsonEncode(const <String, Object?>{}),
+      contentType: ContentType.json,
+      headers: {
+        'authorization': basic,
+        'X-JNAP-Action':
+            'http://linksys.com/jnap/core/GetDeviceInfo',
+      },
+    );
+    if (jnap != null && jnap.status < 400) {
+      final parsed = parsePanelPage(
+        jnap.body,
+        basis: 'odczytane po zalogowaniu do routera (Linksys JNAP), tylko odczyt',
+      );
+      diag.add('Linksys JNAP: status ${jnap.status}');
+      if (parsed?.model != null) return parsed;
+    }
+    diag.add('panele producentów: celowane endpointy nie podały modelu');
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
 /// Logowanie formularzem panelu producenta (TP-Link, ASUS, Xiaomi,
 /// Netgear, D-Link, Tenda, Mercusys, FRITZ!Box i podobne): odczytujemy
 /// stronę logowania, wysyłamy typowe pola loginu/hasła z ciasteczkami,
@@ -2990,6 +3228,8 @@ Future<RouterLoginResult> loginToRouter({
   }
   final mikrotik = await _loginMikrotik(gateway, username, password, diag);
   if (mikrotik != null && mikrotik.ok) return withDiag(mikrotik);
+  final vendor = await _loginVendorApi(gateway, username, password, diag);
+  if (vendor != null && vendor.ok) return withDiag(vendor);
   final form = await _loginFormPanel(gateway, username, password, diag);
   if (form != null && form.ok) return withDiag(form);
   final basic = await _loginBasicAuth(gateway, username, password, diag);

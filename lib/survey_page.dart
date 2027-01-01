@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'devices.dart' show LocalStore;
+import 'help_header.dart';
 import 'network_info.dart';
 import 'score.dart';
 import 'survey.dart';
@@ -159,16 +160,17 @@ class SurveyPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
       children: [
-        const Text(
-          'Pomiar zasięgu',
-          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Jeden pomiar naraz. Każdy pomiar zapisuje się osobno w historii '
-          'z nazwą i datą — porównanie stanu obecnego i po poprawie '
-          'zestawia raport. Dane zostają tylko na telefonie.',
-          style: TextStyle(color: _muted),
+        const HelpHeader(
+          title: 'Pomiar zasięgu',
+          helpTitle: 'Jak działa pomiar zasięgu',
+          helpText:
+              'Jeden pomiar naraz. Każdy zapisuje się osobno w historii '
+              'z nazwą i datą; porównanie stanu obecnego i po poprawie '
+              'zestawia raport. Plan pomieszczeń: rysunek palcem, zdjęcie '
+              'planu albo lista pokoi. Punkty stawiasz, chodząc po '
+              'obiekcie; mapa cieplna i martwe strefy powstają z punktów. '
+              'Widok mesh bez połączenia nie dowodzi, do którego węzła '
+              'podłączone jest urządzenie. Dane zostają tylko na telefonie.',
         ),
         const SizedBox(height: 14),
         FilledButton.icon(
@@ -199,9 +201,7 @@ class SurveyPage extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.all(16),
               child: Text(
-                'Brak pomiarów. Utwórz nowy pomiar u klienta: wpisz obiekt, '
-                'narysuj pomieszczenia albo dodaj zdjęcie planu, a potem '
-                'stawiaj punkty pomiarowe, chodząc po obiekcie.',
+                'Brak pomiarów. Dotknij „Nowy pomiar”.',
                 style: TextStyle(color: _muted),
               ),
             ),

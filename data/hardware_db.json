@@ -1,6 +1,6 @@
 {
-  "version": 20261232,
-  "date": "2026-12-31",
+  "version": 20270101,
+  "date": "2027-01-01",
   "models": [
     {
       "manufacturer": "TP-Link",
@@ -1158,7 +1158,8 @@
       "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
       "manufacturerUrl": "https://www.tp-link.com/pl/",
       "aliases": [
-        "Deco X20"
+        "Deco X20",
+        "X20R"
       ]
     },
     {
@@ -1171,7 +1172,8 @@
       "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
       "manufacturerUrl": "https://www.tp-link.com/pl/",
       "aliases": [
-        "Deco X60"
+        "Deco X60",
+        "X60R"
       ]
     },
     {
@@ -1184,7 +1186,8 @@
       "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
       "manufacturerUrl": "https://www.tp-link.com/pl/",
       "aliases": [
-        "Deco X90"
+        "Deco X90",
+        "X90R"
       ]
     },
     {
@@ -1197,7 +1200,8 @@
       "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
       "manufacturerUrl": "https://www.tp-link.com/pl/",
       "aliases": [
-        "Deco XE75"
+        "Deco XE75",
+        "XE75R"
       ]
     },
     {
@@ -1210,7 +1214,8 @@
       "defaultPanel": "192.168.0.1 albo tplinkwifi.net",
       "manufacturerUrl": "https://www.tp-link.com/pl/",
       "aliases": [
-        "Deco BE65"
+        "Deco BE65",
+        "BE65R"
       ]
     },
     {
@@ -1500,7 +1505,8 @@
       "aliases": [
         "Orbi RBK353",
         "RBK353",
-        "RBR350"
+        "RBR350",
+        "RBS350"
       ]
     },
     {
@@ -1515,7 +1521,8 @@
       "aliases": [
         "Orbi RBK753",
         "RBK753",
-        "RBR750"
+        "RBR750",
+        "RBS750"
       ]
     },
     {
@@ -1530,7 +1537,8 @@
       "aliases": [
         "Orbi RBK852",
         "RBK852",
-        "RBR850"
+        "RBR850",
+        "RBS850"
       ]
     },
     {
@@ -1699,7 +1707,10 @@
       "defaultPanel": "192.168.1.1",
       "manufacturerUrl": "https://www.linksys.com/",
       "aliases": [
-        "Velop MX4200"
+        "Velop MX4200",
+        "MX4200",
+        "MX8400",
+        "MX12600"
       ]
     },
     {
@@ -1712,7 +1723,11 @@
       "defaultPanel": "192.168.1.1",
       "manufacturerUrl": "https://www.linksys.com/",
       "aliases": [
-        "Velop WHW03"
+        "Velop WHW03",
+        "WHW03",
+        "WHW0301",
+        "WHW0302",
+        "WHW0303"
       ]
     },
     {

@@ -43,7 +43,7 @@ void main() {
   });
 
   group('baza JSON z internetu', () {
-    String bundleJson({int version = 20270101, int count = 25}) {
+    String bundleJson({int version = 20270102, int count = 25}) {
       return jsonEncode({
         'version': version,
         'date': '2027-01-01',
