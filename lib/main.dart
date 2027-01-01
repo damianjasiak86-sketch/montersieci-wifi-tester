@@ -288,6 +288,22 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  void _openSettings() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: navy,
+          appBar: AppBar(
+            backgroundColor: navy,
+            title: const Text('Ustawienia'),
+          ),
+          body: const SettingsPage(active: true),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_splashFinished) {
@@ -329,10 +345,9 @@ class _HomeShellState extends State<HomeShell> {
       HardwarePage(
         network: _network,
         scanResult: _scanResult,
-        onOpenSettings: () => setState(() => _tab = 5),
+        onOpenSettings: _openSettings,
       ),
       const ReportPage(),
-      SettingsPage(active: _tab == 5),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -381,6 +396,11 @@ class _HomeShellState extends State<HomeShell> {
               ],
             ),
             const Spacer(),
+            IconButton(
+              icon: const Icon(Icons.settings_outlined, color: cyan),
+              tooltip: 'Ustawienia',
+              onPressed: _openSettings,
+            ),
             if (_network?.generation != null)
               Chip(
                 label: Text(_network!.generation!),
@@ -422,10 +442,6 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(
             icon: Icon(Icons.description_outlined),
             label: 'Raport',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            label: 'Ustawienia',
           ),
         ],
       ),
@@ -2894,17 +2910,21 @@ class _HardwarePageState extends State<HardwarePage> {
     }
   }
 
-  Future<void> _addOnlineToUserDb(OnlineSpec online) async {
+  Future<void> _addOnlineToUserDb(
+    OnlineSpec online, [
+    HardwareSpec? fallback,
+  ]) async {
     final entry = hardwareSpecFromOnlineSpec(
       online,
       addedAt: DateTime.now().toIso8601String().substring(0, 10),
+      fallback: fallback,
     );
     if (entry == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Nie można dodać do bazy: brak producenta, modelu albo '
-            'pola specyfikacji ze strony producenta.',
+            'Nie można dodać do bazy: brak producenta albo modelu '
+            'ze strony producenta.',
           ),
         ),
       );
@@ -2987,6 +3007,25 @@ class _HardwarePageState extends State<HardwarePage> {
           : 'brak danych';
     }
 
+    final onlineSplit = onlineFields['Porty'] == null
+        ? null
+        : splitPorts(onlineFields['Porty']!);
+    final lanPortsValue =
+        onlineFields['Porty LAN'] ??
+        (onlineSplit != null && onlineSplit.lan != 'nie podano'
+            ? onlineSplit.lan
+            : spec?.lanPorts ??
+                  (hasOnlineFields
+                      ? 'nie podano na stronie producenta'
+                      : 'brak danych'));
+    final wanPortsValue =
+        onlineFields['Porty WAN'] ??
+        (onlineSplit != null && onlineSplit.wan != 'nie podano'
+            ? onlineSplit.wan
+            : spec?.wanPorts ??
+                  (hasOnlineFields
+                      ? 'nie podano na stronie producenta'
+                      : 'brak danych'));
     final rows = <(String, String)>[
       ('Producent', displayManufacturer ?? 'nie wykryto'),
       ('Model', displayModel),
@@ -2994,7 +3033,8 @@ class _HardwarePageState extends State<HardwarePage> {
       if (spec != null || hasOnlineFields) ...[
         ('Generacja WiFi', value('Generacja WiFi', spec?.wifiGeneration)),
         ('Pasma i prędkości', value('Pasma i prędkości', spec?.bandsAndSpeeds)),
-        ('Porty LAN/WAN', value('Porty', spec?.ports)),
+        ('Porty LAN', lanPortsValue),
+        ('Porty WAN', wanPortsValue),
         ('PoE', value('PoE', spec?.poe)),
         ('Zasilanie', value('Zasilanie', spec?.power)),
         ('Wymiary', value('Wymiary', spec?.dimensions)),
@@ -3007,7 +3047,7 @@ class _HardwarePageState extends State<HardwarePage> {
     final alreadyInUserDb =
         displayManufacturer != null &&
         isUserHardwareSpec(displayManufacturer, displayModel);
-    final canAdd = online != null && hardwareSpecFromOnlineSpec(online) != null;
+    final canAdd = online != null;
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -3111,30 +3151,43 @@ class _HardwarePageState extends State<HardwarePage> {
                   ),
                 ),
               ),
-              if (canAdd && !alreadyInUserDb)
+              if (canAdd)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: FilledButton.icon(
-                    onPressed: () => _addOnlineToUserDb(online),
-                    icon: const Icon(Icons.library_add_outlined),
-                    label: const Text('Dodaj do bazy danych'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                      backgroundColor: green,
-                      foregroundColor: const Color(0xFF04263B),
-                      textStyle: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (alreadyInUserDb)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'W Twojej bazie danych',
+                            style: TextStyle(
+                              color: green,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      FilledButton.icon(
+                        onPressed: () => _addOnlineToUserDb(online, spec),
+                        icon: const Icon(Icons.library_add_outlined),
+                        label: Text(
+                          alreadyInUserDb
+                              ? 'Aktualizuj wpis w bazie danych'
+                              : 'Dodaj do bazy danych',
+                        ),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52),
+                          backgroundColor: green,
+                          foregroundColor: const Color(0xFF04263B),
+                          textStyle: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                ),
-              if (alreadyInUserDb)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text(
-                    'Ten model jest w lokalnej bazie danych montera.',
-                    style: TextStyle(color: green, fontWeight: FontWeight.w700),
+                    ],
                   ),
                 ),
               CollapsibleSection(
@@ -3508,8 +3561,7 @@ class _HardwarePageState extends State<HardwarePage> {
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
             subtitle: Text(
-              _dbMessage ??
-                  'Eksport, import i wspólna baza: zakładka Ustawienia',
+              _dbMessage ?? 'Eksport, import i wspólna baza: Ustawienia (koło zębate u góry)',
               style: const TextStyle(color: muted, fontSize: 13),
             ),
             trailing: const Icon(Icons.chevron_right, color: cyan),

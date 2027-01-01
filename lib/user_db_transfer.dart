@@ -85,7 +85,15 @@ HardwareSpec? _parseImported(Object? item, List<String> reasons) {
   }
   final wifi = field('wifiGeneration');
   final bands = field('bandsAndSpeeds');
-  final ports = field('ports');
+  var ports = field('ports');
+  if (ports.isEmpty) {
+    final lan = field('lanPorts');
+    final wan = field('wanPorts');
+    ports = [
+      if (lan.isNotEmpty) '$lan LAN',
+      if (wan.isNotEmpty) '$wan WAN',
+    ].join(', ');
+  }
   final firmware = optField('firmware');
   if (wifi.isEmpty && bands.isEmpty && ports.isEmpty && firmware == null) {
     reasons.add('$manufacturer $model: brak pól specyfikacji');
@@ -206,6 +214,8 @@ SharedDbProposal buildSharedDbProposal(HardwareSpec spec, {DateTime? at}) {
       '- Model: ${spec.model}\n'
       '${line('Generacja WiFi', spec.wifiGeneration)}'
       '${line('Pasma i prędkości', spec.bandsAndSpeeds)}'
+      '${line('Porty LAN', spec.lanPorts)}'
+      '${line('Porty WAN', spec.wanPorts)}'
       '${line('Porty', spec.ports)}'
       '${line('PoE', spec.poe)}'
       '${line('Zasilanie', spec.power)}'

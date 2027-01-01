@@ -348,6 +348,8 @@ Map<String, String> validateSpecFields(
               caseSensitive: false,
             ).hasMatch(value);
       case 'Porty':
+      case 'Porty LAN':
+      case 'Porty WAN':
         ok =
             RegExp(r'\d').hasMatch(value) &&
             RegExp(
@@ -637,14 +639,45 @@ Map<String, String> parseSpecPage(
   ]);
   if (bands != null) fields['Pasma i prędkości'] = bands;
 
-  final ports = _firstLine(text, [
-    RegExp(
-      r'(LAN|WAN|Ethernet).*(Gb/s|Gbps|Mb/s|Mbps|port)',
+  // Porty: zbieramy wszystkie linie o LAN/WAN/Ethernet, bo producent
+  // często podaje LAN i WAN w osobnych wierszach tabeli. Z tego
+  // wyliczamy ilość i prędkość osobno dla LAN i WAN.
+  final portLines = <String>{};
+  final textLines = text.split('\n');
+  for (var i = 0; i < textLines.length; i++) {
+    final line = textLines[i];
+    if (line.length > 180) continue;
+    final l = line.toLowerCase();
+    final aboutPorts = RegExp(
+      r'(ethernet ports|porty ethernet|interfejsy|interfaces)',
+    ).hasMatch(l);
+    final portValue = RegExp(
+      r'(\d+\s*[×x]\s*)?(lan|wan|ethernet).*(gb/s|gbps|mb/s|mbps|gigabit|10/100|port)',
       caseSensitive: false,
-    ),
-    RegExp(r'\d\s*[×x]\s*(LAN|WAN|Ethernet)', caseSensitive: false),
-  ]);
-  if (ports != null) fields['Porty'] = ports;
+    ).hasMatch(line);
+    if (portValue) portLines.add(line);
+    if (aboutPorts) {
+      // Wartość bywa w następnych komórkach tabeli.
+      for (var j = i + 1; j < textLines.length && j <= i + 3; j++) {
+        final next = textLines[j];
+        if (RegExp(
+          r'(lan|wan|ethernet|gigabit|10/100)',
+          caseSensitive: false,
+        ).hasMatch(next)) {
+          portLines.add(next);
+        }
+      }
+      if (RegExp(r'\d').hasMatch(line)) portLines.add(line);
+    }
+    if (portLines.length >= 6) break;
+  }
+  if (portLines.isNotEmpty) {
+    final joined = portLines.join(', ');
+    fields['Porty'] = joined.length > 220 ? joined.substring(0, 220) : joined;
+    final split = splitPorts(joined);
+    if (split.lan != 'nie podano') fields['Porty LAN'] = split.lan;
+    if (split.wan != 'nie podano') fields['Porty WAN'] = split.wan;
+  }
 
   final poe = _firstLine(text, [
     RegExp(r'\bPoE\b|802\.3(a[ft]|bt)', caseSensitive: false),
@@ -1039,7 +1072,11 @@ Future<OnlineSpecResult> fetchOnlineSpec({
 /// Zamienia pobraną specyfikację online na wpis lokalnej bazy
 /// użytkownika. Wymaga producenta, modelu i choć jednego pola
 /// specyfikacji; pola brakujące zostają „brak danych”, nie zgadywane.
-HardwareSpec? hardwareSpecFromOnlineSpec(OnlineSpec spec, {String? addedAt}) {
+HardwareSpec? hardwareSpecFromOnlineSpec(
+  OnlineSpec spec, {
+  String? addedAt,
+  HardwareSpec? fallback,
+}) {
   final manufacturer = spec.manufacturer.trim();
   final model = spec.model.trim();
   final fields = validateSpecFields(
@@ -1047,7 +1084,7 @@ HardwareSpec? hardwareSpecFromOnlineSpec(OnlineSpec spec, {String? addedAt}) {
     manufacturer: manufacturer,
     model: model,
   );
-  if (manufacturer.isEmpty || model.isEmpty || fields.isEmpty) return null;
+  if (manufacturer.isEmpty || model.isEmpty) return null;
   if (!isManufacturerUrl(
     spec.sourceUrl,
     manufacturer: manufacturer,
@@ -1055,23 +1092,34 @@ HardwareSpec? hardwareSpecFromOnlineSpec(OnlineSpec spec, {String? addedAt}) {
   )) {
     return null;
   }
-  String field(String key) => fields[key] ?? 'brak danych';
+  String field(String key, [String? fallbackValue]) =>
+      fields[key] ??
+      ((fallbackValue != null && fallbackValue.isNotEmpty)
+          ? fallbackValue
+          : 'brak danych');
   final date = addedAt ?? spec.fetchedAt;
   return HardwareSpec(
     manufacturer: manufacturer,
     model: model,
-    wifiGeneration: field('Generacja WiFi'),
-    bandsAndSpeeds: field('Pasma i prędkości'),
-    ports: field('Porty'),
-    poe: fields['PoE'],
-    power: fields['Zasilanie'],
-    dimensions: fields['Wymiary'],
-    firmware: fields['Oprogramowanie'],
+    wifiGeneration: field('Generacja WiFi', fallback?.wifiGeneration),
+    bandsAndSpeeds: field('Pasma i prędkości', fallback?.bandsAndSpeeds),
+    ports:
+        fields['Porty'] ??
+        ((fields['Porty LAN'] != null || fields['Porty WAN'] != null)
+            ? [
+                if (fields['Porty LAN'] != null) '${fields['Porty LAN']} LAN',
+                if (fields['Porty WAN'] != null) '${fields['Porty WAN']} WAN',
+              ].join(', ')
+            : field('Porty', fallback?.ports)),
+    poe: fields['PoE'] ?? fallback?.poe,
+    power: fields['Zasilanie'] ?? fallback?.power,
+    dimensions: fields['Wymiary'] ?? fallback?.dimensions,
+    firmware: fields['Oprogramowanie'] ?? fallback?.firmware,
     userAdded: true,
     addedAt: date,
     sourceNote:
         'dodane przez montera, specyfikacja ze strony producenta, $date',
-    defaultPanel: field('Domyślny adres panelu'),
+    defaultPanel: field('Domyślny adres panelu', fallback?.defaultPanel),
     manufacturerUrl: spec.sourceUrl,
   );
 }

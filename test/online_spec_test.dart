@@ -391,6 +391,8 @@ void main() {
       ),
       isNull,
     );
+    // Strona producenta bez odczytanych pól też daje wpis (przycisk
+    // Dodaj do bazy nie znika po pobraniu).
     expect(
       hardwareSpecFromOnlineSpec(
         const OnlineSpec(
@@ -401,7 +403,50 @@ void main() {
           fetchedAt: '2027-01-01',
         ),
       ),
-      isNull,
+      isNotNull,
     );
+  });
+
+  test('porty LAN/WAN: ilosc i predkosc osobno', () {
+    final split = splitPorts('4× LAN 1 Gb/s, 1× WAN 2,5 Gb/s, USB 3.0');
+    expect(split.lan, '4 × 1 Gb/s');
+    expect(split.wan, '1 × 2,5 Gb/s');
+    final mesh = splitPorts('2× 1 Gb/s (WAN/LAN automatycznie) na węzeł');
+    expect(mesh.lan, contains('2 × 1 Gb/s na węzeł'));
+    expect(mesh.wan, contains('2 × 1 Gb/s na węzeł'));
+    expect(splitPorts('4 LAN Gigabit Ethernet').lan, '4 × 1 Gb/s');
+    expect(splitPorts('').lan, 'nie podano');
+    const html = '''
+      <html><head><title>Archer AX55 | TP-Link</title></head><body>
+      <table>
+      <tr><td>Ethernet Ports</td><td>1× Gigabit WAN Port</td></tr>
+      <tr><td></td><td>4× Gigabit LAN Ports</td></tr>
+      </table></body></html>
+    ''';
+    final fields = parseSpecPage(
+      html,
+      manufacturer: 'TP-Link',
+      model: 'Archer AX55',
+      sourceUrl: 'https://www.tp-link.com/pl/archer-ax55/',
+    );
+    expect(fields['Porty LAN'], '4 × 1 Gb/s');
+    expect(fields['Porty WAN'], '1 × 1 Gb/s');
+  });
+
+  test('wpis do bazy takze gdy strona producenta nie dala pol', () {
+    const online = OnlineSpec(
+      manufacturer: 'ASUS',
+      model: 'RT-AX58U',
+      sourceUrl: 'https://www.asus.com/pl/networking/rt-ax58u/',
+      sourceName: 'RT-AX58U | ASUS',
+      fetchedAt: '2027-01-01',
+    );
+    final entry = hardwareSpecFromOnlineSpec(
+      online,
+      fallback: exactHardwareMatch('ASUS RT-AX58U'),
+    );
+    expect(entry, isNotNull);
+    expect(entry!.lanPorts, contains('Gb/s'));
+    expect(entry.userAdded, isTrue);
   });
 }

@@ -49,6 +49,15 @@ void main() {
     expect(find.text('Urządzenia'), findsOneWidget);
     expect(find.text('Sprzęt'), findsOneWidget);
     expect(find.text('Raport'), findsOneWidget);
+    // Ustawienia u góry pod kołem zębatym, nie w dolnej nawigacji.
+    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Ustawienia'),
+      ),
+      findsNothing,
+    );
     expect(find.text('Ocena wstępna'), findsOneWidget);
     expect(find.text('SSID sieci:'), findsOneWidget);
     expect(find.text('Klient-5G'), findsOneWidget);
@@ -70,6 +79,12 @@ void main() {
     // Adres IP z maską w jednej linii, DNS każdy w osobnej linii.
     expect(find.text('192.168.1.123/24'), findsOneWidget);
     expect(find.text('8.8.8.8'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Ustawienia'), findsWidgets);
+    expect(find.text('Baza sprzętu'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     // Pozwól dokończyć automatyczne rozpoznanie bramy (timery SSH/panelu).
     await tester.pump(const Duration(seconds: 5));
   });
@@ -535,6 +550,9 @@ void main() {
     expect(find.textContaining('ASUSWRT firmware'), findsWidgets);
     expect(find.textContaining('574 Mb/s'), findsWidgets);
     expect(find.textContaining('224 x 160'), findsOneWidget);
+    expect(find.text('Porty LAN'), findsOneWidget);
+    expect(find.text('Porty WAN'), findsOneWidget);
+    expect(find.textContaining('4 × 1 Gb/s'), findsWidgets);
     expect(
       find.textContaining('Pobrane online ze strony producenta'),
       findsOneWidget,
@@ -550,6 +568,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('Dodano do bazy danych'), findsWidgets);
     expect(exactHardwareMatch('ASUS RT-AX58U')?.userAdded, isTrue);
+    // Po dodaniu przycisk nie znika: status i aktualizacja wpisu.
+    expect(find.text('W Twojej bazie danych'), findsOneWidget);
+    expect(find.text('Aktualizuj wpis w bazie danych'), findsOneWidget);
     expect(store['hardwareDb:userModelsJson'], contains('RT-AX58U'));
     await tester.pump(const Duration(seconds: 7));
   });

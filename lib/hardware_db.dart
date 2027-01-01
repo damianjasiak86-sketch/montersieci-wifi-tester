@@ -52,12 +52,21 @@ class HardwareSpec {
 
   String get displayName => '$manufacturer $model';
 
+  /// Porty LAN: ilość i prędkość, np. „4 × 1 Gb/s”. Wyliczane z pola
+  /// ports, żeby baza offline, pobrana i lokalna miały ten sam format.
+  String get lanPorts => splitPorts(ports).lan;
+
+  /// Porty WAN: ilość i prędkość, np. „1 × 2,5 Gb/s”.
+  String get wanPorts => splitPorts(ports).wan;
+
   Map<String, Object?> toJson() => {
     'manufacturer': manufacturer,
     'model': model,
     'wifiGeneration': wifiGeneration,
     'bandsAndSpeeds': bandsAndSpeeds,
     'ports': ports,
+    'lanPorts': lanPorts,
+    'wanPorts': wanPorts,
     if (poe != null) 'poe': poe,
     if (power != null) 'power': power,
     if (dimensions != null) 'dimensions': dimensions,
@@ -120,6 +129,108 @@ class HardwareSpec {
       isFirmware: json['isFirmware'] == true,
     );
   }
+}
+
+/// Rozdziela opis portów na LAN i WAN z ilością i prędkością.
+/// Przykłady: „4× LAN 1 Gb/s, 1× WAN 2,5 Gb/s” -> LAN „4 × 1 Gb/s”,
+/// WAN „1 × 2,5 Gb/s”; „2× 1 Gb/s (WAN/LAN) na węzeł” -> obie strony
+/// „2 × 1 Gb/s na węzeł (WAN/LAN automatycznie)”. Prędkości zapisane
+/// jako Gigabit/10/100/1000/2.5G są normalizowane. Brak danych nie jest
+/// zgadywany: strona bez informacji dostaje „nie podano”.
+({String lan, String wan}) splitPorts(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty || text == 'brak danych') {
+    return (lan: 'nie podano', wan: 'nie podano');
+  }
+  String speedOf(String seg) {
+    final l = seg.toLowerCase();
+    final m = RegExp(r'(\d+(?:[.,]\d+)?)\s*(gb/s|gbps|gbe|g\b|mb/s|mbps)')
+        .firstMatch(l);
+    if (m != null) {
+      final n = m.group(1)!.replaceAll('.', ',');
+      final unit = m.group(2)!;
+      if (unit.startsWith('g')) return '$n Gb/s';
+      return '${n.replaceAll(',0', '')} Mb/s';
+    }
+    if (l.contains('10/100/1000') || l.contains('gigabit')) return '1 Gb/s';
+    if (l.contains('10/100')) return '100 Mb/s';
+    if (RegExp(r'\b10g\b').hasMatch(l)) return '10 Gb/s';
+    if (RegExp(r'\b2[.,]5g\b').hasMatch(l)) return '2,5 Gb/s';
+    return '';
+  }
+
+  int? countOf(String seg) {
+    final l = seg.toLowerCase();
+    var m = RegExp(r'(\d+)\s*[×x](?=[\s\d])').firstMatch(l);
+    m ??= RegExp(r'(\d+)\s*(?:gigabit\s*)?(?:lan|wan|ethernet|port)').firstMatch(l);
+    m ??= RegExp(r'(?:lan|wan|ethernet|port\w*)\s*[:\-]?\s*(\d+)')
+        .firstMatch(l);
+    if (m != null) return int.tryParse(m.group(1)!);
+    const words = {
+      'one': 1,
+      'two': 2,
+      'three': 3,
+      'four': 4,
+      'five': 5,
+      'eight': 8,
+      'jeden': 1,
+      'dwa': 2,
+      'trzy': 3,
+      'cztery': 4,
+    };
+    for (final e in words.entries) {
+      if (RegExp('\\b${e.key}\\b').hasMatch(l)) return e.value;
+    }
+    return null;
+  }
+
+  final perNode = RegExp(
+    r'na węzeł|per node|each node',
+    caseSensitive: false,
+  ).hasMatch(text);
+  final lan = <String>[];
+  final wan = <String>[];
+  final generic = <String>[];
+  // Przecinek dziesiętny (2,5 Gb/s) nie dzieli segmentów.
+  final normalized = text.replaceAllMapped(
+    RegExp(r'(\d),(\d)'),
+    (m) => '${m.group(1)}.${m.group(2)}',
+  );
+  for (final part in normalized.split(RegExp(r'[,;]'))) {
+    final seg = part.trim();
+    if (seg.isEmpty) continue;
+    final l = seg.toLowerCase();
+    if (l.contains('usb') ||
+        l.contains('dsl') ||
+        l.contains('sfp') && !l.contains('lan') && !l.contains('wan')) {
+      continue;
+    }
+    final count = countOf(seg);
+    final speed = speedOf(seg);
+    if (count == null && speed.isEmpty) continue;
+    final value = [
+      if (count != null) '$count ×',
+      if (speed.isNotEmpty) speed else 'prędkość nie podana',
+      if (perNode) 'na węzeł',
+    ].join(' ');
+    final isLan = l.contains('lan');
+    final isWan = l.contains('wan');
+    if (isLan && isWan) {
+      final both = '$value (WAN/LAN automatycznie)';
+      lan.add(both);
+      wan.add(both);
+    } else if (isLan) {
+      lan.add(value);
+    } else if (isWan) {
+      wan.add(value);
+    } else {
+      generic.add(value);
+    }
+  }
+  if (lan.isEmpty && generic.isNotEmpty) lan.addAll(generic);
+  String join(List<String> v) =>
+      v.isEmpty ? 'nie podano' : v.toSet().join(', ');
+  return (lan: join(lan), wan: join(wan));
 }
 
 const hardwareDbDate = '2027-01-01';
