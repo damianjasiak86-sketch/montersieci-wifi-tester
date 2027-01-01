@@ -11,11 +11,11 @@ import 'network_info.dart';
 import 'score.dart';
 import 'survey.dart';
 
-// Etap 3: ekran Pomiar. Historia pomiarów, plan pomieszczeń trzema
-// sposobami (rysunek palcem / zdjęcie planu / lista), punkty pomiarowe
-// z bieżącym odczytem sieci, mapa cieplna IDW, widok mesh bez
-// połączenia, sąsiednie sieci (Android) i ocena z punktami.
-// Wszystkie dane zostają na telefonie.
+// Ekran Pomiar (próba 3.2027): radar zasięgu w czasie rzeczywistym.
+// Monter trzyma telefon, widzi bieżący odczyt, dotyka „Zapisz odczyt”
+// i może dopisać komentarz miejsca. Bez rysowania pomieszczeń; stary
+// plan/mapa cieplna/mesh/sąsiednie sieci są opcjonalne, schowane niżej.
+// Historia i zapisane pomiary bez zmian. Dane zostają na telefonie.
 
 const _navy = Color(0xFF081A3D);
 const _navyBorder = Color(0xFF1D3A6E);
@@ -133,7 +133,7 @@ class SurveyPage extends StatelessWidget {
         title: const Text('Usunąć pomiar?'),
         content: Text(
           'Pomiar „${survey.title}” z ${formatDateTime(survey.createdAt)} '
-          'i jego ${survey.points.length} punktów zniknie z telefonu. '
+          'i jego ${survey.points.length} odczytów zniknie z telefonu. '
           'Tej operacji nie da się cofnąć.',
         ),
         actions: [
@@ -164,13 +164,14 @@ class SurveyPage extends StatelessWidget {
           title: 'Pomiar zasięgu',
           helpTitle: 'Jak działa pomiar zasięgu',
           helpText:
-              'Jeden pomiar naraz. Każdy zapisuje się osobno w historii '
-              'z nazwą i datą; porównanie stanu obecnego i po poprawie '
-              'zestawia raport. Plan pomieszczeń: rysunek palcem, zdjęcie '
-              'planu albo lista pokoi. Punkty stawiasz, chodząc po '
-              'obiekcie; mapa cieplna i martwe strefy powstają z punktów. '
-              'Widok mesh bez połączenia nie dowodzi, do którego węzła '
-              'podłączone jest urządzenie. Dane zostają tylko na telefonie.',
+              'Radar zasięgu: trzymasz telefon i widzisz bieżący odczyt '
+              'na żywo. W miejscu, które chcesz zapisać, dotknij '
+              '„Zapisz odczyt” i dopisz komentarz, np. „salon przy TV”. '
+              'Nie trzeba rysować pomieszczeń ani planu. Ocena zasięgu '
+              'i martwe strefy powstają z zapisanych odczytów; poniżej '
+              '-75 dBm to martwa strefa. Na iPhonie system nie udostępnia '
+              'dBm, więc radar pokazuje jakość połączenia. Dane zostają '
+              'tylko na telefonie.',
         ),
         const SizedBox(height: 14),
         FilledButton.icon(
@@ -245,9 +246,9 @@ class _SurveyHistoryTile extends StatelessWidget {
         subtitle: Text(
           '${formatDateTime(survey.createdAt)}'
           '${survey.address.trim().isEmpty ? '' : ' · ${survey.address}'}\n'
-          'Punktów: ${survey.points.length}'
+          'Odczytów: ${survey.points.length}'
           '${survey.ssid != null ? ' · sieć ${survey.ssid}' : ''}'
-          '${coverage != null ? ' · zasięg ${coverage.score}/100' : ' · brak punktów zasięgu'}',
+          '${coverage != null ? ' · zasięg ${coverage.score}/100' : ' · brak odczytów zasięgu'}',
           style: const TextStyle(color: _muted),
         ),
         isThreeLine: true,
@@ -279,7 +280,6 @@ class _SurveyFormDialogState extends State<_SurveyFormDialog> {
     text: widget.existing?.address ?? '',
   );
   late final _note = TextEditingController(text: widget.existing?.note ?? '');
-  late PlanKind _planKind = widget.existing?.planKind ?? PlanKind.drawn;
 
   @override
   void dispose() {
@@ -308,7 +308,7 @@ class _SurveyFormDialogState extends State<_SurveyFormDialog> {
         address: _address.text.trim(),
         note: _note.text.trim(),
         createdAt: now,
-        planKind: _planKind,
+        planKind: PlanKind.list,
       ),
     );
   }
@@ -343,31 +343,6 @@ class _SurveyFormDialogState extends State<_SurveyFormDialog> {
               ),
               maxLines: 2,
             ),
-            if (isNew) ...[
-              const SizedBox(height: 14),
-              const Text(
-                'Plan pomieszczeń:',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              for (final kind in PlanKind.values)
-                ListTile(
-                  onTap: () => setState(() => _planKind = kind),
-                  leading: Icon(
-                    _planKind == kind
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked,
-                    color: _planKind == kind ? _cyan : _muted,
-                  ),
-                  title: Text(kind.label),
-                  subtitle: Text(switch (kind) {
-                    PlanKind.drawn => 'Prostokąty rysowane palcem na siatce',
-                    PlanKind.photo => 'Zdjęcie planu z aparatu lub galerii',
-                    PlanKind.list => 'Bez rysunku, wynik per pokój',
-                  }),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-            ],
             const SizedBox(height: 8),
             const Text(
               'Dane pomiaru zostają tylko na tym telefonie.',
@@ -460,7 +435,7 @@ class _PointDetailDialogState extends State<_PointDetailDialog> {
   Widget build(BuildContext context) {
     final p = widget.point;
     return AlertDialog(
-      title: Text(p.roomName ?? 'Punkt pomiarowy'),
+      title: Text(p.placeLabel),
       content: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -493,7 +468,10 @@ class _PointDetailDialogState extends State<_PointDetailDialog> {
             const SizedBox(height: 12),
             TextField(
               controller: _noteController,
-              decoration: const InputDecoration(labelText: 'Notatka do punktu'),
+              decoration: const InputDecoration(
+                labelText: 'Komentarz / miejsce',
+                hintText: 'np. salon przy TV',
+              ),
               maxLines: 2,
             ),
           ],
@@ -502,7 +480,7 @@ class _PointDetailDialogState extends State<_PointDetailDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, (action: 'delete', note: '')),
-          child: const Text('Usuń punkt'),
+          child: const Text('Usuń odczyt'),
         ),
         TextButton(
           onPressed: () => Navigator.pop(context),
@@ -513,7 +491,7 @@ class _PointDetailDialogState extends State<_PointDetailDialog> {
             action: 'save',
             note: _noteController.text.trim(),
           )),
-          child: const Text('Zapisz notatkę'),
+          child: const Text('Zapisz komentarz'),
         ),
       ],
     );
@@ -551,6 +529,10 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
   _PlanMode _mode = _PlanMode.point;
   bool _showHeat = true;
   String? _nodeFilterBssid;
+  Timer? _radarTimer;
+  bool _liveBusy = false;
+  DateTime? _lastLiveAt;
+  final _commentController = TextEditingController();
 
   Survey get survey => widget.survey;
 
@@ -559,6 +541,19 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     super.initState();
     _current = widget.network;
     _refreshCurrent();
+    // Radar na żywo: próba odświeżenia co sekundę; gdy poprzedni odczyt
+    // jeszcze trwa (ping), kolejna próba jest pomijana.
+    _radarTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _refreshCurrent(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _radarTimer?.cancel();
+    _commentController.dispose();
+    super.dispose();
   }
 
   void _save() {
@@ -568,9 +563,20 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
   }
 
   Future<CurrentNetwork> _refreshCurrent() async {
-    final net = await _service.fetch();
-    if (mounted) setState(() => _current = net);
-    return net;
+    if (_liveBusy) return _current ?? const CurrentNetwork();
+    _liveBusy = true;
+    try {
+      final net = await _service.fetch();
+      if (mounted) {
+        setState(() {
+          _current = net;
+          _lastLiveAt = DateTime.now();
+        });
+      }
+      return net;
+    } finally {
+      _liveBusy = false;
+    }
   }
 
   /// Jakość połączenia TCP, gdy system nie daje ping do bramy (iOS):
@@ -617,11 +623,22 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     );
   }
 
-  Future<void> _addPoint({double? x, double? y, Room? room}) async {
+  Future<void> _addPoint({
+    double? x,
+    double? y,
+    Room? room,
+    String? comment,
+  }) async {
     if (_measuring) return;
     setState(() => _measuring = true);
     try {
-      final net = await _refreshCurrent();
+      // Radar odświeża co sekundę: świeży odczyt zapisujemy taki,
+      // jaki monter widzi; starszy/bak odczytujemy od nowa.
+      final fresh =
+          _current != null &&
+          _lastLiveAt != null &&
+          DateTime.now().difference(_lastLiveAt!).inSeconds < 3;
+      final net = fresh ? _current! : await _refreshCurrent();
       var pingMs = net.pingMs;
       var jitterMs = net.jitterMs;
       var lossPercent = net.lossPercent;
@@ -632,13 +649,17 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
         lossPercent = q.lossPercent;
       }
       final measured = net.rssiDbm != null || pingMs != null;
+      final place = (comment?.trim().isNotEmpty ?? false)
+          ? comment!.trim()
+          : room?.name;
       final point = MeasurePoint(
         id: _newId(),
         time: DateTime.now(),
         roomId: room?.id,
-        roomName: room?.name,
+        roomName: place,
         x: x,
         y: y,
+        note: place,
         ssid: net.ssid,
         bssid: net.bssid,
         rssiDbm: net.rssiDbm,
@@ -656,7 +677,7 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
       _save();
       unawaited(widget.onRefreshNetwork());
       if (!mounted) return;
-      final where = room != null ? ' (${room.name})' : '';
+      final where = place != null ? ' ($place)' : '';
       final value = net.rssiDbm != null
           ? '${net.rssiDbm} dBm'
           : pingMs != null
@@ -664,38 +685,20 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
           : 'brak odczytu — sprawdź połączenie z WiFi klienta';
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('Punkt pomiarowy$where: $value')));
+      ).showSnackBar(SnackBar(content: Text('Zapisano odczyt$where: $value')));
     } finally {
       if (mounted) setState(() => _measuring = false);
     }
   }
 
-  Future<void> _addPointChoosingRoom() async {
-    if (survey.rooms.isEmpty) {
-      await _addPoint();
-      return;
-    }
-    // 'none' = świadomie bez pomieszczenia; null = anulowano dialog
-    // i punktu nie dodajemy.
-    final choice = await showDialog<Object>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('W którym pomieszczeniu jesteś?'),
-        children: [
-          for (final r in survey.rooms)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, r),
-              child: Text(r.name, style: const TextStyle(fontSize: 16)),
-            ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'none'),
-            child: const Text('Bez pomieszczenia'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || choice == null) return;
-    await _addPoint(room: choice is Room ? choice : null);
+  /// Zapisuje odczyt dokładnie taki, jaki radar pokazuje teraz,
+  /// z komentarzem miejsca z pola (albo szybkiej podpowiedzi).
+  Future<void> _saveReading() async {
+    final comment = _commentController.text.trim();
+    await _addPoint(comment: comment.isEmpty ? null : comment);
+    if (!mounted) return;
+    _commentController.clear();
+    setState(() {});
   }
 
   Future<String?> _askName(String title, {String initial = ''}) async {
@@ -733,7 +736,7 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
         children: [
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context, 'point'),
-            child: const Text('Punkt pomiarowy tutaj'),
+            child: const Text('Zapisz odczyt tutaj'),
           ),
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context, 'rename'),
@@ -883,30 +886,15 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
               child: Text(survey.note, style: const TextStyle(color: _muted)),
             ),
           const SizedBox(height: 12),
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('Jeden router')),
-              ButtonSegment(value: true, label: Text('Sieć mesh (widok)')),
-            ],
-            selected: {survey.meshView},
-            onSelectionChanged: (s) {
-              survey.meshView = s.first;
-              _save();
-            },
-          ),
-          const SizedBox(height: 14),
           _currentReadingCard(),
           const SizedBox(height: 14),
-          _planSection(),
-          const SizedBox(height: 14),
-          _heatAndWeakSection(),
-          if (survey.meshView) ...[const SizedBox(height: 14), _meshSection()],
-          const SizedBox(height: 14),
-          _nearbySection(),
+          _summarySection(),
           const SizedBox(height: 14),
           _pointsSection(),
           const SizedBox(height: 14),
           _scoreSection(),
+          const SizedBox(height: 14),
+          _optionalSection(),
         ],
       ),
     );
@@ -920,9 +908,18 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     ),
   );
 
+  /// Radar zasięgu na żywo: duży odczyt, pasek, komentarz miejsca
+  /// i duży przycisk zapisu wygodny w terenie.
   Widget _currentReadingCard() {
     final net = _current;
     final rssi = net?.rssiDbm;
+    final quality = qualityScore(
+      pingMs: net?.pingMs,
+      jitterMs: net?.jitterMs,
+      lossPercent: net?.lossPercent,
+    );
+    String two(int v) => v.toString().padLeft(2, '0');
+    final liveAt = _lastLiveAt;
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -930,15 +927,37 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const HelpHeader(
+              title: 'Radar zasięgu',
+              fontSize: 19,
+              helpTitle: 'Radar zasięgu',
+              helpText:
+                  'Odczyt odświeża się co około sekundę. Im bliżej zera '
+                  'dBm, tym lepiej: od -60 dBm dobry zasięg, -61 do -75 '
+                  'średni, poniżej -75 martwa strefa. Pasek pokazuje '
+                  'skalę od -90 (pusty) do -30 dBm (pełny). W miejscu, '
+                  'które chcesz zapisać, dotknij „Zapisz odczyt”. '
+                  'Komentarz miejsca możesz wpisać przed zapisem albo '
+                  'dodać później, dotykając odczyt na liście. Na '
+                  'iPhonie system nie udostępnia dBm, pasma ani kanału, '
+                  'więc radar pokazuje jakość połączenia z ping/jitter/'
+                  'utraty. BSSID pokazuje węzeł/pasmo, z którym połączony '
+                  'jest telefon.',
+            ),
+            const SizedBox(height: 4),
             Row(
               children: [
+                Icon(
+                  Icons.circle,
+                  size: 11,
+                  color: _liveBusy ? _yellow : _green,
+                ),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    net?.ssid ?? 'Nie odczytano nazwy sieci',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                    ),
+                    '${net?.ssid ?? 'Nie odczytano nazwy sieci'}'
+                    '${liveAt != null ? ' · na żywo ${two(liveAt.hour)}:${two(liveAt.minute)}:${two(liveAt.second)}' : ''}',
+                    style: const TextStyle(color: _muted, fontSize: 15),
                   ),
                 ),
                 IconButton(
@@ -948,14 +967,7 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
                 ),
               ],
             ),
-            if (Platform.isIOS)
-              const Text(
-                'iOS nie udostępnia siły sygnału (RSSI), pasma ani kanału. '
-                'Punkty zapiszą jakość połączenia (ping TCP do DNS, jitter, '
-                'utrata) i nazwę sieci.',
-                style: TextStyle(color: _orange),
-              )
-            else if (rssi != null)
+            if (!Platform.isIOS && rssi != null) ...[
               Text.rich(
                 TextSpan(
                   children: [
@@ -963,28 +975,83 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
                       text: '$rssi ',
                       style: TextStyle(
                         color: rssiColor(rssi),
-                        fontSize: 44,
+                        fontSize: 68,
                         fontWeight: FontWeight.w800,
+                        height: 1.05,
                       ),
                     ),
                     TextSpan(
-                      text: 'dBm · ${rssiClassLabel(rssiClass(rssi))}',
+                      text: 'dBm\n${signalQualityLabel(rssi)}',
                       style: TextStyle(
                         color: rssiColor(rssi),
-                        fontSize: 17,
+                        fontSize: 18,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
                 ),
-              )
-            else
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: signalBarFraction(rssi),
+                  minHeight: 16,
+                  backgroundColor: _navyBorder,
+                  valueColor: AlwaysStoppedAnimation(rssiColor(rssi)),
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('-90', style: TextStyle(color: _muted, fontSize: 12)),
+                  Text(
+                    'siła sygnału · zmierzone',
+                    style: TextStyle(color: _muted, fontSize: 12),
+                  ),
+                  Text('-30', style: TextStyle(color: _muted, fontSize: 12)),
+                ],
+              ),
+            ] else if (Platform.isIOS) ...[
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: net?.pingMs != null
+                          ? '${net!.pingMs!.toStringAsFixed(0)} '
+                          : '— ',
+                      style: const TextStyle(
+                        color: _cyan,
+                        fontSize: 68,
+                        fontWeight: FontWeight.w800,
+                        height: 1.05,
+                      ),
+                    ),
+                    TextSpan(
+                      text:
+                          'ms ping\n${quality != null ? 'jakość połączenia $quality/100' : 'jakość połączenia'}',
+                      style: const TextStyle(
+                        color: _cyan,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Text(
+                'iOS nie udostępnia dBm — odczyt zapisze jakość '
+                'połączenia, bez wymyślonej siły sygnału.',
+                style: TextStyle(color: _orange),
+              ),
+            ] else
               const Text(
                 'Siła sygnału niedostępna — sprawdź połączenie z WiFi '
                 'klienta i zgodę na lokalizację.',
-                style: TextStyle(color: _orange),
+                style: TextStyle(color: _orange, fontSize: 17),
               ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
             Text(
               [
                 if (net?.band != null) 'Pasmo ${net!.band}',
@@ -996,44 +1063,104 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
                   'jitter ${net!.jitterMs!.toStringAsFixed(0)} ms',
                 if (net?.lossPercent != null)
                   'utrata ${net!.lossPercent!.toStringAsFixed(0)}%',
-                if (net?.bssid != null) 'BSSID ${bssidSuffix(net!.bssid!)}',
+                if (net?.bssid != null)
+                  'węzeł/BSSID ${bssidSuffix(net!.bssid!)}',
               ].join(' · '),
               style: const TextStyle(color: _muted, fontSize: 15),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _commentController,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(
+                labelText: 'Komentarz / co to za miejsce (opcjonalnie)',
+                hintText: 'np. salon przy TV',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final place in quickPlaceSuggestions)
+                  ActionChip(
+                    label: Text(place),
+                    onPressed: () {
+                      _commentController.text = place;
+                      _commentController.selection = TextSelection.collapsed(
+                        offset: place.length,
+                      );
+                      setState(() {});
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
             FilledButton.icon(
-              onPressed: _measuring ? null : _addPointChoosingRoom,
+              onPressed: _measuring ? null : _saveReading,
               icon: _measuring
                   ? const SizedBox(
-                      width: 20,
-                      height: 20,
+                      width: 22,
+                      height: 22,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.add_location_alt_outlined),
-              label: Text(_measuring ? 'Mierzę…' : 'Punkt pomiarowy tutaj'),
+                  : const Icon(Icons.bookmark_add_outlined, size: 26),
+              label: Text(_measuring ? 'Zapisuję…' : 'Zapisz odczyt'),
               style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(56),
-                backgroundColor: _cyan,
+                minimumSize: const Size.fromHeight(68),
+                backgroundColor: _green,
                 foregroundColor: const Color(0xFF04263B),
                 textStyle: const TextStyle(
-                  fontSize: 18,
+                  fontSize: 21,
                   fontWeight: FontWeight.w800,
                 ),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                 ),
               ),
             ),
-            if (survey.planKind != PlanKind.list)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text(
-                  'Możesz też dotknąć planu w miejscu, w którym stoisz.',
-                  style: TextStyle(color: _muted, fontSize: 13),
-                ),
-              ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Stary plan/mesh/sąsiednie sieci: opcjonalne, schowane, nie są
+  /// wymagane do pomiaru radarem.
+  Widget _optionalSection() {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ExpansionTile(
+        title: const Text(
+          'Opcjonalnie: plan, mesh i sąsiednie sieci',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        subtitle: const Text(
+          'Niepotrzebne do pomiaru radarem',
+          style: TextStyle(color: _muted),
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Jeden router')),
+              ButtonSegment(value: true, label: Text('Sieć mesh (widok)')),
+            ],
+            selected: {survey.meshView},
+            onSelectionChanged: (s) {
+              survey.meshView = s.first;
+              _save();
+            },
+          ),
+          const SizedBox(height: 14),
+          _planSection(),
+          const SizedBox(height: 14),
+          _heatAndWeakSection(),
+          if (survey.meshView) ...[const SizedBox(height: 14), _meshSection()],
+          const SizedBox(height: 14),
+          _nearbySection(),
+        ],
       ),
     );
   }
@@ -1173,7 +1300,7 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                      tooltip: 'Punkt pomiarowy tutaj',
+                      tooltip: 'Zapisz odczyt tutaj',
                       onPressed: _measuring
                           ? null
                           : () => _addPoint(
@@ -1666,16 +1793,110 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     );
   }
 
-  Widget _pointsSection() {
-    final points = [...survey.points]..sort((a, b) => b.time.compareTo(a.time));
+  Widget _summarySection() {
+    final summary = summarizeReadings(survey.points);
+    final coverage = coverageFromPoints(survey.points);
+    Widget line(String label, MeasurePoint? point, Color color) {
+      if (point == null) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          children: [
+            Icon(Icons.circle, size: 12, color: color),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '$label: ${point.placeLabel} · ${point.rssiDbm} dBm',
+                style: const TextStyle(fontSize: 15),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionTitle('Punkty pomiarowe (${points.length})'),
+        _sectionTitle('Podsumowanie odczytów'),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: summary.isEmpty
+                ? const Text(
+                    'Brak odczytów. Przejdź w kolejne miejsce i dotknij '
+                    '„Zapisz odczyt”.',
+                    style: TextStyle(color: _muted),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Odczytów: ${summary.count}'
+                        '${coverage != null ? ' · zasięg ${coverage.score}/100' : ''}',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      line(
+                        'Najsilniejszy',
+                        summary.strongest,
+                        rssiColor(summary.strongest?.rssiDbm),
+                      ),
+                      line(
+                        'Najsłabszy',
+                        summary.weakest,
+                        rssiColor(summary.weakest?.rssiDbm),
+                      ),
+                      if (summary.dead.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            'Martwe strefy (< $deadRssiDbm dBm): '
+                            '${summary.dead.map((p) => '${p.placeLabel} ${p.rssiDbm} dBm').join(', ')}.',
+                            style: const TextStyle(
+                              color: _red,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        )
+                      else if (summary.weakest != null)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: Text(
+                            'Brak martwych stref w zapisanych odczytach.',
+                            style: TextStyle(color: _green),
+                          ),
+                        ),
+                      if (apRecommendation(survey.points) != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            apRecommendation(survey.points)!,
+                            style: const TextStyle(color: _muted),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _pointsSection() {
+    final points = [...survey.points]..sort((a, b) => b.time.compareTo(a.time));
+    final summary = summarizeReadings(survey.points);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionTitle('Zapisane odczyty (${points.length})'),
         if (points.isEmpty)
           const Text(
-            'Brak punktów. Przejdź obiekt i stawiaj punkty w kolejnych '
-            'pomieszczeniach — pełna ocena powstanie dopiero z punktów.',
+            'Lista pojawi się po zapisaniu pierwszego odczytu radarem.',
             style: TextStyle(color: _muted),
           )
         else
@@ -1686,23 +1907,31 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
                 onTap: () => _pointDetail(p),
                 leading: Icon(Icons.place, color: rssiColor(p.rssiDbm)),
                 title: Text(
-                  '${p.roomName ?? 'Bez pomieszczenia'} · '
+                  '${p.placeLabel} · '
                   '${p.rssiDbm != null
                       ? '${p.rssiDbm} dBm'
                       : p.pingMs != null
                       ? 'ping ${p.pingMs!.toStringAsFixed(0)} ms'
-                      : 'brak odczytu'}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                      : 'brak odczytu'}'
+                  '${summary.strongest?.id == p.id ? ' · najsilniejszy' : ''}'
+                  '${summary.weakest?.id == p.id && summary.strongest?.id != p.id ? ' · najsłabszy' : ''}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: rssiColor(p.rssiDbm),
+                  ),
                 ),
                 subtitle: Text(
-                  '${formatDateTime(p.time)} · ${p.source.label}'
+                  '${two(p.time.hour)}:${two(p.time.minute)}:${two(p.time.second)}'
+                  ' · ${formatDateTime(p.time)} · ${p.source.label}'
                   '${p.band != null ? ' · ${p.band}' : ''}'
                   '${p.channel != null ? ' · kanał ${p.channel}' : ''}'
-                  '${p.note != null && p.note!.isNotEmpty ? '\n${p.note}' : ''}',
+                  '${p.pingMs != null ? ' · ping ${p.pingMs!.toStringAsFixed(0)} ms' : ''}'
+                  '${p.ssid != null ? '\n${p.ssid}' : ''}'
+                  '${p.bssid != null ? ' · BSSID ${bssidSuffix(p.bssid!)}' : ''}',
                   style: const TextStyle(color: _muted),
                 ),
                 trailing: IconButton(
-                  tooltip: 'Usuń punkt',
+                  tooltip: 'Usuń odczyt',
                   onPressed: () {
                     survey.points.removeWhere((e) => e.id == p.id);
                     _save();
@@ -1732,7 +1961,9 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     } else if (result.action == 'save') {
       final i = survey.points.indexWhere((e) => e.id == p.id);
       if (i >= 0) {
-        survey.points[i] = p.copyWith(note: result.note);
+        survey.points[i] = result.note.isEmpty
+            ? p.copyWith(clearNote: true)
+            : p.copyWith(note: result.note, roomName: result.note);
         _save();
       }
     }
@@ -1843,7 +2074,7 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
                 ],
                 const SizedBox(height: 10),
                 _scoreRow(
-                  'Zasięg i pokrycie (35%)',
+                  'Zasięg z odczytów (35%)',
                   coverage.score,
                   coverage.detail,
                 ),

@@ -4227,7 +4227,8 @@ class ReportPage extends StatefulWidget {
 
 class _ReportPageState extends State<ReportPage> {
   final Map<String, bool> _contents = {
-    'Mapa zasięgu i porównanie stanu obecnego → po poprawie': true,
+    'Odczyty zasięgu z komentarzami miejsc i porównanie stanu obecnego → po poprawie':
+        true,
     'Ocena sieci z opisem składników': true,
     'Lista urządzeń w sieci': true,
     'Rozpoznany sprzęt i specyfikacja producenta': true,

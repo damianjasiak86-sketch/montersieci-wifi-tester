@@ -13,6 +13,7 @@ MeasurePoint point({
   double? y,
   int? rssi,
   String? room,
+  String? note,
   String? ssid = 'Klient',
   String? bssid,
   double? ping,
@@ -23,6 +24,7 @@ MeasurePoint point({
   y: y,
   rssiDbm: rssi,
   roomName: room,
+  note: note,
   ssid: ssid,
   bssid: bssid,
   pingMs: ping,
@@ -382,9 +384,9 @@ void main() {
     await tester.tap(find.text('Nowy pomiar'));
     await tester.pumpAndSettle();
     expect(find.text('Klient / obiekt (opcjonalnie)'), findsOneWidget);
-    expect(find.text('Rysunek pomieszczeń'), findsOneWidget);
-    expect(find.text('Zdjęcie planu'), findsOneWidget);
-    expect(find.text('Lista pomieszczeń'), findsOneWidget);
+    // Radar bez rysowania pomieszczeń: nowy pomiar nie pyta o plan.
+    expect(find.text('Rysunek pomieszczeń'), findsNothing);
+    expect(find.text('Plan pomieszczeń:'), findsNothing);
   });
 
   testWidgets('nazwa pomieszczenia: dodanie, edycja i anulowanie bez bledu', (
@@ -417,37 +419,140 @@ void main() {
     );
     await tester.pump();
     await tester.scrollUntilVisible(
+      find.textContaining('Opcjonalnie: plan'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.textContaining('Opcjonalnie: plan'));
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.scrollUntilVisible(
       find.text('Dodaj pomieszczenie'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Dodaj pomieszczenie'));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Dodaj pomieszczenie'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 900));
     await tester.enterText(find.byType(TextField).last, 'Salon');
     await tester.tap(find.text('Zapisz'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 900));
     expect(tester.takeException(), isNull);
     expect(survey.rooms.single.name, 'Salon');
     expect(find.text('Salon'), findsWidgets);
 
     // Anulowanie nie dodaje pomieszczenia i nie rzuca wyjątku.
+    await tester.ensureVisible(find.text('Dodaj pomieszczenie'));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Dodaj pomieszczenie'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 900));
     await tester.enterText(find.byType(TextField).last, 'Kuchnia');
     await tester.tap(find.text('Anuluj'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 900));
     expect(tester.takeException(), isNull);
     expect(survey.rooms.length, 1);
 
     // Edycja nazwy przez opcje pomieszczenia.
     await tester.tap(find.byTooltip('Opcje pomieszczenia').first);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 900));
     await tester.tap(find.text('Zmień nazwę'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 900));
     await tester.enterText(find.byType(TextField).last, 'Pokój dzienny');
     await tester.tap(find.text('Zapisz'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 900));
     expect(tester.takeException(), isNull);
     expect(survey.rooms.single.name, 'Pokój dzienny');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  group('radar odczytow', () {
+    test('jakosc slownie i pasek -90..-30', () {
+      expect(signalQualityLabel(-50), 'dobry zasięg');
+      expect(signalQualityLabel(-70), 'średni zasięg');
+      expect(signalQualityLabel(-80), 'martwa strefa');
+      expect(signalBarFraction(-90), 0);
+      expect(signalBarFraction(-60), closeTo(0.5, 0.001));
+      expect(signalBarFraction(-30), 1);
+      expect(signalBarFraction(-20), 1);
+    });
+
+    test('podsumowanie: najsilniejszy, najslabszy, martwe strefy', () {
+      final points = [
+        point(id: 'a', rssi: -48, note: 'salon przy TV'),
+        point(id: 'b', rssi: -82, note: 'sypialnia'),
+        point(id: 'c', rssi: -70, room: 'Kuchnia'),
+        point(id: 'd'),
+      ];
+      final summary = summarizeReadings(points);
+      expect(summary.count, 4);
+      expect(summary.strongest!.placeLabel, 'salon przy TV');
+      expect(summary.weakest!.placeLabel, 'sypialnia');
+      expect(summary.dead.single.id, 'b');
+      final coverage = coverageFromPoints(points)!;
+      expect(coverage.weakestRoom, 'sypialnia');
+      expect(coverage.detail, contains('Odczyty: 3'));
+    });
+
+    test('komentarz miejsca wygrywa ze stara nazwa pokoju', () {
+      expect(point(room: 'Salon', note: 'przy TV').placeLabel, 'przy TV');
+      expect(point(room: 'Salon').placeLabel, 'Salon');
+      expect(point().placeLabel, 'Bez komentarza');
+      expect(quickPlaceSuggestions, contains('Salon przy TV'));
+    });
+  });
+
+  testWidgets('radar: zapis odczytu z komentarzem miejsca', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('pl.montersieci/network'),
+          (call) async => <String, Object?>{
+            'ssid': 'Klient',
+            'bssid': 'aa:bb:cc:dd:ee:01',
+            'rssiDbm': -58,
+            'frequencyMhz': 5180,
+            'linkSpeedMbps': 866,
+            'pingMs': 4.0,
+            'jitterMs': 1.0,
+            'lossPercent': 0.0,
+            'gateway': '192.168.1.1',
+            'dnsServers': ['192.168.1.1'],
+          },
+        );
+    tester.view.physicalSize = const Size(900, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final survey = Survey(
+      id: 's-radar',
+      client: 'Test',
+      createdAt: DateTime(2027, 1, 2),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SurveyDetailPage(
+          survey: survey,
+          network: null,
+          onChanged: (_) {},
+          onRefreshNetwork: () async {},
+          onShowScore: (_) {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Radar zasięgu'), findsOneWidget);
+    expect(find.textContaining('-58'), findsWidgets);
+    expect(find.text('Zapisz odczyt'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'salon przy TV');
+    await tester.tap(find.text('Zapisz odczyt'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    expect(survey.points.single.rssiDbm, -58);
+    expect(survey.points.single.placeLabel, 'salon przy TV');
+    expect(survey.points.single.band, '5 GHz');
+    expect(survey.points.single.channel, 36);
+    expect(find.textContaining('Zapisane odczyty (1)'), findsOneWidget);
+    expect(find.textContaining('salon przy TV'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
   });
 }

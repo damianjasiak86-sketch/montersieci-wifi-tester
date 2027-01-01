@@ -127,28 +127,40 @@ class MeasurePoint {
   int? get channel => wifiChannel(frequencyMhz);
   bool get hasPosition => x != null && y != null;
 
-  MeasurePoint copyWith({String? note, String? roomId, String? roomName}) =>
-      MeasurePoint(
-        id: id,
-        time: time,
-        roomId: roomId ?? this.roomId,
-        roomName: roomName ?? this.roomName,
-        x: x,
-        y: y,
-        note: note ?? this.note,
-        ssid: ssid,
-        bssid: bssid,
-        rssiDbm: rssiDbm,
-        frequencyMhz: frequencyMhz,
-        linkSpeedMbps: linkSpeedMbps,
-        pingMs: pingMs,
-        jitterMs: jitterMs,
-        lossPercent: lossPercent,
-        gateway: gateway,
-        dnsServers: dnsServers,
-        security: security,
-        source: source,
-      );
+  /// Miejsce/komentarz odczytu radaru; starsze punkty mają nazwę pokoju.
+  String get placeLabel {
+    final comment = note?.trim() ?? '';
+    if (comment.isNotEmpty) return comment;
+    final room = roomName?.trim() ?? '';
+    return room.isEmpty ? 'Bez komentarza' : room;
+  }
+
+  MeasurePoint copyWith({
+    String? note,
+    String? roomId,
+    String? roomName,
+    bool clearNote = false,
+  }) => MeasurePoint(
+    id: id,
+    time: time,
+    roomId: roomId ?? this.roomId,
+    roomName: roomName ?? this.roomName,
+    x: x,
+    y: y,
+    note: clearNote ? null : note ?? this.note,
+    ssid: ssid,
+    bssid: bssid,
+    rssiDbm: rssiDbm,
+    frequencyMhz: frequencyMhz,
+    linkSpeedMbps: linkSpeedMbps,
+    pingMs: pingMs,
+    jitterMs: jitterMs,
+    lossPercent: lossPercent,
+    gateway: gateway,
+    dnsServers: dnsServers,
+    security: security,
+    source: source,
+  );
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -444,11 +456,11 @@ class CoverageResult {
 
   String get detail {
     if (basis == 'jakosc') {
-      return 'Z $pointCount punktów jakości połączenia (iOS nie udostępnia '
+      return 'Z $pointCount odczytów jakości połączenia (iOS nie udostępnia '
           'RSSI, więc zasięg oceniony z ping/jitter/utraty w punktach).';
     }
     final parts = <String>[
-      'Punkty: $pointCount, dobre $good, średnie $medium, '
+      'Odczyty: $pointCount, dobre $good, średnie $medium, '
           'martwe strefy $dead',
     ];
     if (weakestDbm != null) {
@@ -495,7 +507,7 @@ CoverageResult? coverageFromPoints(List<MeasurePoint> points) {
       medium: medium,
       dead: dead,
       weakestDbm: weakest.rssiDbm,
-      weakestRoom: weakest.roomName,
+      weakestRoom: weakest.placeLabel,
       basis: 'rssi',
     );
   }
@@ -538,12 +550,10 @@ String? apRecommendation(List<MeasurePoint> points) {
   if (weak.isEmpty) return null;
   final worst = weak.first;
   final deadCount = weak.where((p) => p.rssiDbm! < deadRssiDbm).length;
-  final where = worst.roomName != null
-      ? 'w pomieszczeniu „${worst.roomName}”'
-      : 'w miejscu najsłabszego punktu';
+  final where = 'w miejscu „${worst.placeLabel}”';
   final reason = deadCount > 0
-      ? 'martwa strefa (najsłabszy punkt ${worst.rssiDbm} dBm)'
-      : 'średni zasięg (najsłabszy punkt ${worst.rssiDbm} dBm)';
+      ? 'martwa strefa (najsłabszy odczyt ${worst.rssiDbm} dBm)'
+      : 'średni zasięg (najsłabszy odczyt ${worst.rssiDbm} dBm)';
   return 'Rozważ dodatkowy punkt dostępowy albo węzeł mesh $where: $reason. '
       'Po montażu wykonaj ponowny pomiar w tych samych miejscach.';
 }
@@ -590,6 +600,75 @@ RoomResult roomResult(String roomName, List<MeasurePoint> points) {
     avgPingMs: pings.isEmpty
         ? null
         : pings.reduce((a, b) => a + b) / pings.length,
+  );
+}
+
+// --- Radar zasięgu: odczyty z komentarzem miejsca ---
+
+/// Szybkie miejsca do wyboru jednym dotknięciem; własny komentarz
+/// monter wpisuje w polu obok.
+const quickPlaceSuggestions = <String>[
+  'Salon',
+  'Salon przy TV',
+  'Kuchnia',
+  'Sypialnia',
+  'Łazienka',
+  'Korytarz',
+  'Biuro',
+  'Pokój dziecka',
+  'Taras',
+  'Garaż',
+  'Przy routerze',
+  'Najdalszy kąt',
+];
+
+/// Jakość słownie dla radaru (progi jak legenda: -60/-75 dBm).
+String signalQualityLabel(int rssiDbm) => switch (rssiClass(rssiDbm)) {
+  RssiClass.good => 'dobry zasięg',
+  RssiClass.medium => 'średni zasięg',
+  RssiClass.dead => 'martwa strefa',
+};
+
+/// Wypełnienie paska radaru: -90 dBm pusty, -30 dBm pełny.
+double signalBarFraction(int rssiDbm) =>
+    ((rssiDbm + 90) / 60).clamp(0, 1).toDouble();
+
+/// Podsumowanie zapisanych odczytów bieżącego pomiaru.
+class ReadingsSummary {
+  const ReadingsSummary({
+    required this.count,
+    this.strongest,
+    this.weakest,
+    required this.dead,
+  });
+
+  final int count;
+  final MeasurePoint? strongest;
+  final MeasurePoint? weakest;
+
+  /// Odczyty poniżej progu martwej strefy (< -75 dBm), najsłabsze pierwsze.
+  final List<MeasurePoint> dead;
+
+  bool get isEmpty => count == 0;
+}
+
+ReadingsSummary summarizeReadings(List<MeasurePoint> points) {
+  MeasurePoint? strongest;
+  MeasurePoint? weakest;
+  final dead = <MeasurePoint>[];
+  for (final p in points) {
+    final rssi = p.rssiDbm;
+    if (rssi == null) continue;
+    if (strongest == null || rssi > strongest.rssiDbm!) strongest = p;
+    if (weakest == null || rssi < weakest.rssiDbm!) weakest = p;
+    if (rssi < deadRssiDbm) dead.add(p);
+  }
+  dead.sort((a, b) => a.rssiDbm!.compareTo(b.rssiDbm!));
+  return ReadingsSummary(
+    count: points.length,
+    strongest: strongest,
+    weakest: weakest,
+    dead: dead,
   );
 }
 

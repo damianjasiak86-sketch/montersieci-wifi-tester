@@ -104,7 +104,7 @@ class CurrentNetwork {
       components: [
         ScoreComponent(
           id: 'coverage',
-          name: 'Zasięg i pokrycie pomieszczeń',
+          name: 'Zasięg z odczytów',
           description:
               'Czy WiFi dociera do każdego pomieszczenia i gdzie są martwe strefy. '
               'Najważniejszy składnik, bo to on decyduje, czy klient ma zasięg tam, gdzie go potrzebuje.',
@@ -113,12 +113,10 @@ class CurrentNetwork {
           source: coverageScore == null
               ? DataSource.noMeasurement
               : DataSource.measured,
-          detail:
-              coverageDetail ??
-              'Brak punktów pomiarowych. Dodaj punkty w zakładce Pomiar.',
+          detail: coverageDetail ?? 'Brak odczytów zasięgu. Zapisz odczyty radarem w zakładce Pomiar.',
           recommendation:
               coverageRecommendation ??
-              'Przejdź obiekt i postaw punkty pomiarowe.',
+              'Przejdź obiekt i zapisuj odczyty radarem w kolejnych miejscach.',
         ),
         ScoreComponent(
           id: 'quality',
