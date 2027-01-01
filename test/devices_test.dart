@@ -517,6 +517,37 @@ void main() {
       expect(uri?.path, '/Main_Login.asp');
     });
 
+    test('ekran wyboru ASUS po polsku i zapas HTTP', () {
+      const html =
+          '<html><body><h1>ASUS</h1><p>Połączenie bezpieczne HTTPS</p>'
+          '<p>Połączenie niebezpieczne HTTP</p>'
+          '<a href="https://192.168.50.1:8443/Main_Login.asp">bezpieczne</a>'
+          '<a href="http://192.168.50.1/Main_Login.asp">niebezpieczne</a>'
+          '</body></html>';
+      expect(isAsusConnectionChoice(html), isTrue);
+      expect(
+        asusInsecureConnectionUri(
+          html,
+          Uri.parse('http://192.168.50.1/'),
+        )?.port,
+        80,
+      );
+      final bodies = asusLoginBodies('admin', 'sekret');
+      expect(bodies.length, 2);
+      expect(bodies.first, contains('login_authorization='));
+      expect(bodies.first, isNot(contains('sekret')));
+    });
+
+    test('appGet ASUS XT12: nowe firmware 3.0.0.6.102_37544', () {
+      final r = parseAsusWrtAppGet(
+        'var productid = "XT12"; var firmver = "3.0.0.6.102"; '
+        'var buildno = "37544"; var extendno = "0"; '
+        'var hw_version = "1.0";',
+      );
+      expect(r?.model, 'XT12');
+      expect(r?.firmware, 'ASUSWRT 3.0.0.6.102_37544');
+    });
+
     test('appGet ASUSWRT: model, firmware i wersja sprzetowa', () {
       final r = parseAsusWrtAppGet(
         '{"productid":"RT-AX58U","firmware":"3.0.0.4",'

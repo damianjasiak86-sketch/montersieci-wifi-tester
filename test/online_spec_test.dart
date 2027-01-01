@@ -469,6 +469,61 @@ void main() {
     expect(extractPower('brak danych o zasilaniu'), isNull);
   });
 
+  test('ASUS techspec XT12: zasilanie AC/DC i porty', () {
+    const html =
+        '<html><head><title>ASUS ZenWiFi Pro XT12 - Specyfikacje</title></head><body>'
+        '<p>Model ASUS ZenWiFi Pro XT12</p>'
+        '<p>WiFi 6 (802.11ax) (5GHz-2) : maks. 4804 Mb/s</p>'
+        '<p>WiFi 6 (802.11ax) (2,4 GHz): maks. 1148 Mb/s</p>'
+        '<p>Porty RJ45 for 2.5G BaseT for WAN x 1, '
+        'RJ45 for 2.5G BaseT for LAN x 1, '
+        'RJ45 for Gigabits BaseT for LAN x 2</p>'
+        '<p>Zasilacz AC Input : 110V~240V(50~60Hz) '
+        'DC Output : 19 V with max. 2.37 A current / '
+        '19.5 V with max. 2.31 A current</p>'
+        '<p>Wymiary produktu 115 x 115 x 241mm</p>'
+        '</body></html>';
+    final fields = parseSpecPage(
+      html,
+      manufacturer: 'ASUS',
+      model: 'ZenWiFi Pro XT12',
+      sourceUrl: 'https://www.asus.com/pl/networking-iot-servers/whole-home-mesh-systems/asus-zenwifi/asus-zenwifi-pro-xt12/techspec/',
+    );
+    expect(fields['Zasilanie'], contains('110–240 V'));
+    expect(fields['Zasilanie'], contains('19 V / 2.37 A'));
+    expect(fields['Zasilanie'], contains('19.5 V / 2.31 A'));
+    expect(
+      extractPower(
+        'AC Input : 110V~240V(50~60Hz) DC Output : 19 V with max. 2.37 A current',
+      ),
+      contains('19 V / 2.37 A'),
+    );
+  });
+
+  test('ASUS wsparcie: helpdesk_manual i PDF dlcdnets', () {
+    final urls = manufacturerSupportManualUrls(
+      sourceUrl: 'https://www.asus.com/pl/networking-iot-servers/whole-home-mesh-systems/asus-zenwifi/asus-zenwifi-pro-xt12/techspec/',
+      manufacturer: 'ASUS',
+      model: 'ZenWiFi Pro XT12',
+    );
+    expect(urls.any((u) => u.contains('helpdesk_manual')), isTrue);
+    expect(
+      isManufacturerUrl(
+        'https://dlcdnets.asus.com/pub/ASUS/wireless/ZenWIFI%20Pro%20XT12/E22786_ZenWiFi_Pro_XT12_UM_WEB.pdf?model=ZenWIFI%20Pro%20XT12',
+        manufacturer: 'ASUS',
+        model: 'ZenWiFi Pro XT12',
+      ),
+      isTrue,
+    );
+    final links = extractManufacturerPdfLinks(
+      '<a href="https://dlcdnets.asus.com/pub/ASUS/wireless/ZenWIFI%20Pro%20XT12/E22786_ZenWiFi_Pro_XT12_UM_WEB.pdf?model=ZenWIFI%20Pro%20XT12">Manual</a>',
+      baseUrl: urls.first,
+      manufacturer: 'ASUS',
+      model: 'ZenWiFi Pro XT12',
+    );
+    expect(links.single, contains('dlcdnets.asus.com'));
+  });
+
   test(
     'PDF producenta: linki datasheet, inne modele i posrednie odrzucone',
     () {

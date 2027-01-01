@@ -29,6 +29,18 @@ void main() {
       expect(matchHardware('ExpertWiFi EBA63')?.poe, contains('802.3af'));
     });
 
+    test('ZenWiFi Pro XT12 ma zasilanie i porty producenta', () {
+      final spec = matchHardware('ASUS zenwifi pro xt12');
+      expect(spec?.model, 'ZenWiFi Pro XT12');
+      expect(spec?.wifiGeneration, 'WiFi 6');
+      expect(spec?.power, contains('19 V / 2,37 A'));
+      expect(spec?.power, contains('110–240 V'));
+      expect(spec?.lanPorts, contains('2,5 Gb/s'));
+      expect(spec?.lanPorts, contains('1 Gb/s'));
+      expect(spec?.wanPorts, contains('1 × 2,5 Gb/s'));
+      expect(spec?.manufacturerUrl, contains('asus-zenwifi-pro-xt12/techspec'));
+    });
+
     test('oznaczenie marketingowe samo nie dopasowuje modelu', () {
       // AX3000/AC1200 to klasy prędkości wielu producentów, nie model.
       expect(matchHardware('AX3000'), isNull);
@@ -37,14 +49,18 @@ void main() {
 
     test('każdy ASUS ma panel i link producenta', () {
       for (final spec in hardwareDb.where((e) => e.manufacturer == 'ASUS')) {
-        expect(spec.defaultPanel, contains('192.168.1.1'), reason: spec.model);
+        expect(
+          spec.defaultPanel,
+          contains('router.asus.com'),
+          reason: spec.model,
+        );
         expect(spec.manufacturerUrl, contains('asus.com'), reason: spec.model);
       }
     });
   });
 
   group('baza JSON z internetu', () {
-    String bundleJson({int version = 20270102, int count = 25}) {
+    String bundleJson({int version = 20270103, int count = 25}) {
       return jsonEncode({
         'version': version,
         'date': '2027-01-01',

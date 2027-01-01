@@ -2878,12 +2878,15 @@ bool isAsusConnectionChoice(String body) {
       lower.contains('secure connection') ||
       lower.contains('połączenie bezpieczne') ||
       lower.contains('bezpieczne połączenie') ||
+      lower.contains('bezpieczne') ||
       lower.contains('https');
   final insecure =
       lower.contains('insecure connection') ||
       lower.contains('połączenie niebezpieczne') ||
       lower.contains('niebezpieczne połączenie') ||
-      lower.contains('not secure');
+      lower.contains('niebezpieczne') ||
+      lower.contains('not secure') ||
+      lower.contains('http://');
   return secure &&
       insecure &&
       (lower.contains('asus') || lower.contains('8443'));
@@ -2908,6 +2911,44 @@ Uri? asusSecureConnectionUri(String body, Uri base) {
   return Uri(scheme: 'https', host: base.host, port: port);
 }
 
+/// Adres połączenia niebezpiecznego (HTTP) z ekranu wyboru ASUS.
+/// Używany tylko jako zapas, gdy HTTPS panelu nie odpowiada.
+Uri? asusInsecureConnectionUri(String body, Uri base) {
+  if (!isAsusConnectionChoice(body)) return null;
+  final hrefs = RegExp(
+    r'''href\s*=\s*["']([^"']+)["']|location\.href\s*=\s*["']([^"']+)["']|window\.location\s*=\s*["']([^"']+)["']''',
+    caseSensitive: false,
+  ).allMatches(body);
+  for (final m in hrefs) {
+    final href = m.group(1) ?? m.group(2) ?? m.group(3) ?? '';
+    if (href.isEmpty) continue;
+    final uri = base.resolve(href.replaceAll('&amp;', '&'));
+    if (uri.scheme == 'http') return uri;
+  }
+  return Uri(
+    scheme: 'http',
+    host: base.host,
+    port: 80,
+    path: '/Main_Login.asp',
+  );
+}
+
+/// Treści POST login.cgi ASUSWRT w kolejności prób. Pierwsza jest pełna
+/// jak formularz panelu, druga minimalna z samym login_authorization.
+/// Hasło występuje wyłącznie w zwracanej treści do bramy, nigdy w diag.
+List<String> asusLoginBodies(String username, String password) {
+  final auth = base64Encode(utf8.encode('$username:$password'));
+  return [
+    'group_id=&action_mode=&action_script=&action_wait=5'
+        '&current_page=Main_Login.asp&next_page=index.asp'
+        '&login_authorization=${Uri.encodeQueryComponent(auth)}'
+        '&login_username=${Uri.encodeQueryComponent(username)}'
+        '&login_passwd=${Uri.encodeQueryComponent(base64Encode(utf8.encode(password)))}',
+    'current_page=Main_Login.asp&next_page=index.asp'
+        '&login_authorization=${Uri.encodeQueryComponent(auth)}',
+  ];
+}
+
 /// Parsuje odpowiedź ASUSWRT appGet.cgi: productid, firmware, buildno,
 /// extendno, hw_version. Wersja oprogramowania składana jest jak w panelu,
 /// np. ASUSWRT 3.0.0.4.388_24762.
@@ -2925,15 +2966,19 @@ RouterLoginResult? parseAsusWrtAppGet(String body) {
     return null;
   }
 
-  final model = field('productid') ?? field('product_id');
-  final firmware = field('firmware');
+  final model = field('productid') ?? field('product_id') ?? field('odmpid');
+  final firmware = field('firmware') ?? field('firmver') ?? field('swpjverno');
   final buildno = field('buildno');
   final extendno = field('extendno');
   final hw = field('hw_version') ?? field('hardware_version');
   if (model == null && firmware == null && buildno == null) return null;
   String? version;
   if (firmware != null && buildno != null) {
-    version = 'ASUSWRT $firmware.$buildno';
+    // Nowe firmware: 3.0.0.6.102 + 37544 -> 3.0.0.6.102_37544.
+    // Starsze: 3.0.0.4 + 388_24762 -> 3.0.0.4.388_24762.
+    version = buildno.contains('_') || firmware.split('.').length < 5
+        ? 'ASUSWRT $firmware.$buildno'
+        : 'ASUSWRT ${firmware}_$buildno';
     if (extendno != null && extendno.isNotEmpty && extendno != '0') {
       version = '${version}_$extendno';
     }
@@ -2967,159 +3012,260 @@ Future<RouterLoginResult?> _loginAsus(
       Uri(scheme: 'http', host: gateway, port: 80),
       Uri(scheme: 'https', host: gateway, port: 443),
     ];
-    final tried = <String>{};
+    final loginBasesTried = <String>{};
     for (final startBase in bases) {
       var base = startBase;
-      if (!tried.add(base.toString())) continue;
       var home = await _panelRequest(client, 'GET', base);
-      if (home == null) {
-        diag.add('ASUSWRT $base: brak odpowiedzi');
-        continue;
-      }
-      // Przekierowanie albo ekran wyboru połączenia: idziemy w HTTPS.
-      final choice = asusSecureConnectionUri(home.body, base);
-      if (choice != null) {
-        diag.add(
-          'ASUSWRT: ekran wyboru połączenia bezpieczne/niebezpieczne, '
-          'wybieram bezpieczne $choice',
-        );
-        base = Uri(scheme: choice.scheme, host: choice.host, port: choice.port);
-        if (!tried.add(base.toString()) && base != startBase) {
-          // Ten adres już próbowaliśmy jako pierwszy; kontynuuj logowanie
-          // na nim z ciasteczkami ekranu wyboru.
-        }
-        home = await _panelRequest(
-          client,
-          'GET',
-          choice.path.isEmpty ? base : choice,
-          headers: home.cookies.isEmpty
-              ? const {}
-              : {'cookie': home.cookies.join('; ')},
-        );
-        if (home == null) {
-          diag.add('ASUSWRT $base: brak odpowiedzi po wyborze HTTPS');
+      diag.add(
+        'ASUS etap panel: $base status ${home?.status ?? 'brak odpowiedzi'}'
+        '${home == null ? '' : ', tytuł: ${_htmlTitle(home.body) ?? 'brak'}'}',
+      );
+      if (home == null) continue;
+
+      // Przekierowania i ekran wyboru połączenia, maks. 3 kroki.
+      for (var step = 0; step < 3; step++) {
+        final choice = asusSecureConnectionUri(home!.body, base);
+        if (choice != null) {
+          diag.add(
+            'ASUS etap ekran wyboru połączenia bezpieczne/niebezpieczne: '
+            '$base, wybieram bezpieczne $choice',
+          );
+          final secureHome = await _panelRequest(
+            client,
+            'GET',
+            choice,
+            headers: home.cookies.isEmpty
+                ? const {}
+                : {'cookie': home.cookies.join('; ')},
+          );
+          diag.add(
+            'ASUS etap po wyborze HTTPS: $choice status '
+            '${secureHome?.status ?? 'brak odpowiedzi'}',
+          );
+          if (secureHome != null && secureHome.status < 400) {
+            base = Uri(
+              scheme: choice.scheme,
+              host: choice.host,
+              port: choice.port,
+            );
+            home = secureHome;
+            continue;
+          }
+          final insecure = asusInsecureConnectionUri(home.body, base);
+          if (insecure == null) break;
+          diag.add(
+            'ASUS etap HTTPS nie odpowiada, zapasowo połączenie '
+            'niebezpieczne $insecure',
+          );
+          final insecureHome = await _panelRequest(client, 'GET', insecure);
+          diag.add(
+            'ASUS etap po wyborze HTTP: $insecure status '
+            '${insecureHome?.status ?? 'brak odpowiedzi'}',
+          );
+          if (insecureHome == null) break;
+          base = Uri(
+            scheme: insecure.scheme,
+            host: insecure.host,
+            port: insecure.port,
+          );
+          home = insecureHome;
           continue;
         }
-      } else if (home.location != null &&
-          (home.status == 301 || home.status == 302 || home.status == 303)) {
-        final target = base.resolve(home.location!);
-        diag.add('ASUSWRT: przekierowanie panelu na $target');
-        base = Uri(scheme: target.scheme, host: target.host, port: target.port);
-        home = await _panelRequest(client, 'GET', target);
-        if (home == null) continue;
-        final choice2 = asusSecureConnectionUri(home.body, base);
-        if (choice2 != null) {
+        if (home.location != null &&
+            (home.status == 301 ||
+                home.status == 302 ||
+                home.status == 303 ||
+                home.status == 307 ||
+                home.status == 308)) {
+          final target = base.resolve(home.location!);
+          if (target.host != gateway) {
+            diag.add('ASUS etap przekierowanie poza bramę pominięte: $target');
+            break;
+          }
+          diag.add('ASUS etap przekierowanie panelu: $base -> $target');
+          final next = await _panelRequest(
+            client,
+            'GET',
+            target,
+            headers: home.cookies.isEmpty
+                ? const {}
+                : {'cookie': home.cookies.join('; ')},
+          );
           diag.add(
-            'ASUSWRT: ekran wyboru połączenia po przekierowaniu, '
-            'wybieram bezpieczne $choice2',
+            'ASUS etap po przekierowaniu: $target status '
+            '${next?.status ?? 'brak odpowiedzi'}',
           );
+          if (next == null) break;
           base = Uri(
-            scheme: choice2.scheme,
-            host: choice2.host,
-            port: choice2.port,
+            scheme: target.scheme,
+            host: target.host,
+            port: target.port,
           );
-          home = await _panelRequest(client, 'GET', choice2);
-          if (home == null) continue;
+          home = next;
+          continue;
         }
+        break;
       }
-      final looksAsus =
-          home.body.toLowerCase().contains('asus') ||
-          home.cookies.any((c) => c.startsWith('asus_token'));
-      if (!looksAsus) {
-        diag.add(
-          'ASUSWRT $base: to nie jest panel ASUS '
-          '(status ${home.status}, tytuł: ${_htmlTitle(home.body) ?? 'brak'})',
-        );
-        continue;
+      if (home == null) continue;
+
+      bool looksAsus(_PanelResponse r) {
+        final b = r.body.toLowerCase();
+        return b.contains('asus') ||
+            b.contains('asuswrt') ||
+            b.contains('main_login') ||
+            b.contains('login_authorization') ||
+            r.cookies.any((c) => c.startsWith('asus_token'));
       }
-      final auth = base64Encode(utf8.encode('$username:$password'));
-      final login = await _panelRequest(
-        client,
-        'POST',
-        base.resolve('/login.cgi'),
-        body:
-            'group_id=&action_mode=&action_script=&action_wait=5'
-            '&current_page=Main_Login.asp&next_page=index.asp'
-            '&login_authorization=${Uri.encodeQueryComponent(auth)}'
-            '&login_username=${Uri.encodeQueryComponent(username)}'
-            '&login_passwd=${Uri.encodeQueryComponent(base64Encode(utf8.encode(password)))}',
-        contentType: ContentType('application', 'x-www-form-urlencoded'),
-        headers: {
-          'referer': base.resolve('/Main_Login.asp').toString(),
-          if (home.cookies.isNotEmpty) 'cookie': home.cookies.join('; '),
-        },
-      );
-      if (login == null) {
-        diag.add('ASUSWRT $base/login.cgi: brak odpowiedzi');
-        continue;
-      }
-      final cookies = {...home.cookies, ...login.cookies}.toList();
-      final hasToken = cookies.any((c) => c.startsWith('asus_token'));
-      final loginText = sanitizeDiagnostic(login.body, maxLength: 300);
-      if (!hasToken &&
-          (login.body.toLowerCase().contains('incorrect') ||
-              login.body.toLowerCase().contains('invalid') ||
-              login.body.toLowerCase().contains('błędne') ||
-              login.status == 401)) {
-        diag.add('ASUSWRT $base: logowanie odrzucone (błędny login/hasło)');
-        return const RouterLoginResult(
-          basis: 'logowanie ASUSWRT',
-          error: 'Logowanie odrzucone przez router ASUS. Sprawdź login i hasło do routera.',
-        );
-      }
-      if (cookies.isEmpty) {
-        diag.add(
-          'ASUSWRT $base/login.cgi: brak ciasteczka sesji '
-          '(status ${login.status}, treść: $loginText)',
-        );
-        continue;
-      }
-      final cookieHeader = cookies.join('; ');
-      final hook = Uri.encodeQueryComponent(
-        'nvram_get(productid);nvram_get(firmware);nvram_get(buildno);'
-        'nvram_get(extendno);nvram_get(hw_version)',
-      );
-      final status = await _panelRequest(
-        client,
-        'GET',
-        base.resolve('/appGet.cgi?hook=$hook'),
-        headers: {
-          'cookie': cookieHeader,
-          'referer': base.resolve('/index.asp').toString(),
-        },
-      );
-      RouterLoginResult? parsed;
-      if (status != null && status.status < 400) {
-        parsed =
-            parseAsusWrtAppGet(status.body) ??
-            parsePanelPage(
-              status.body,
-              basis:
-                  'odczytane po zalogowaniu do routera (ASUSWRT), tylko odczyt',
-            );
-        diag.add(
-          'ASUSWRT $base/appGet.cgi: status ${status.status}, '
-          'model ${parsed?.model ?? 'brak'}, '
-          'oprogramowanie ${parsed?.firmware ?? 'brak'}',
-        );
-      } else {
-        diag.add(
-          'ASUSWRT $base/appGet.cgi: status ${status?.status ?? 'brak odpowiedzi'}',
-        );
-      }
-      // Zamknij sesję, hasło i ciasteczka nie są zapisywane.
-      try {
-        await _panelRequest(
+
+      if (!looksAsus(home)) {
+        final loginPage = await _panelRequest(
           client,
           'GET',
-          base.resolve('/Logout.asp'),
-          headers: {'cookie': cookieHeader},
+          base.resolve('/Main_Login.asp'),
         );
-      } catch (_) {}
-      if (parsed?.model != null || parsed?.firmware != null) return parsed;
+        diag.add(
+          'ASUS etap Main_Login.asp: $base status '
+          '${loginPage?.status ?? 'brak odpowiedzi'}'
+          '${loginPage == null ? '' : ', tytuł: ${_htmlTitle(loginPage.body) ?? 'brak'}'}',
+        );
+        if (loginPage != null && looksAsus(loginPage)) {
+          home = loginPage;
+        } else {
+          diag.add(
+            'ASUS etap panel: $base to nie jest panel ASUS '
+            '(status ${home.status}, tytuł: ${_htmlTitle(home.body) ?? 'brak'})',
+          );
+          continue;
+        }
+      }
+      if (!loginBasesTried.add(base.toString())) {
+        diag.add('ASUS etap login.cgi: $base już próbowano, pomijam');
+        continue;
+      }
+
+      var explicitReject = false;
+      final bodies = asusLoginBodies(username, password);
+      for (var attempt = 0; attempt < bodies.length; attempt++) {
+        final login = await _panelRequest(
+          client,
+          'POST',
+          base.resolve('/login.cgi'),
+          body: bodies[attempt],
+          contentType: ContentType('application', 'x-www-form-urlencoded'),
+          headers: {
+            'referer': base.resolve('/Main_Login.asp').toString(),
+            'origin': base.toString(),
+            if (home.cookies.isNotEmpty) 'cookie': home.cookies.join('; '),
+          },
+        );
+        final cookies = <String>{
+          ...home.cookies,
+          if (login != null) ...login.cookies,
+        }.toList();
+        final hasToken = cookies.any((c) => c.startsWith('asus_token'));
+        diag.add(
+          'ASUS etap login.cgi próba ${attempt + 1}: $base status '
+          '${login?.status ?? 'brak odpowiedzi'}, ciasteczko sesji: '
+          '${hasToken ? 'tak' : 'nie'}, przekierowanie: '
+          '${login?.location ?? 'brak'}',
+        );
+        if (login == null) continue;
+        final lower = login.body.toLowerCase();
+        explicitReject =
+            !hasToken &&
+            (lower.contains('incorrect') ||
+                lower.contains('invalid username') ||
+                lower.contains('invalid password') ||
+                lower.contains('błędne') ||
+                lower.contains('nieprawidłowe') ||
+                login.status == 401);
+        final cookieHeader = cookies.join('; ');
+        RouterLoginResult? parsed = parseAsusWrtAppGet(login.body);
+
+        // appGet próbujemy także bez asus_token: część firmware trzyma
+        // sesję w innym ciasteczku albo przekierowaniu na index.asp.
+        final hooks = <String>[
+          'nvram_get(productid);nvram_get(firmware);nvram_get(buildno);'
+              'nvram_get(extendno);nvram_get(hw_version)',
+          'nvram_get(productid)',
+          'nvram_get(firmver);nvram_get(buildno);nvram_get(extendno)',
+        ];
+        for (final hookText in hooks) {
+          if (parsed?.model != null && parsed?.firmware != null) break;
+          final hook = Uri.encodeQueryComponent(hookText);
+          final status = await _panelRequest(
+            client,
+            'GET',
+            base.resolve('/appGet.cgi?hook=$hook'),
+            headers: {
+              if (cookieHeader.isNotEmpty) 'cookie': cookieHeader,
+              'referer': base.resolve('/index.asp').toString(),
+            },
+          );
+          final fromAppGet = status == null || status.status >= 400
+              ? null
+              : parseAsusWrtAppGet(status.body) ??
+                    parsePanelPage(
+                      status.body,
+                      basis: 'odczytane po zalogowaniu do routera (ASUSWRT), tylko odczyt',
+                    );
+          diag.add(
+            'ASUS etap appGet.cgi: $base status '
+            '${status?.status ?? 'brak odpowiedzi'}, model '
+            '${fromAppGet?.model ?? 'brak'}, oprogramowanie '
+            '${fromAppGet?.firmware ?? 'brak'}',
+          );
+          if (fromAppGet?.model != null || fromAppGet?.firmware != null) {
+            parsed = fromAppGet;
+          }
+        }
+        if (parsed?.model == null || parsed?.firmware == null) {
+          for (final path in const ['/index.asp', '/Main_Login.asp']) {
+            final page = await _panelRequest(
+              client,
+              'GET',
+              base.resolve(path),
+              headers: {
+                if (cookieHeader.isNotEmpty) 'cookie': cookieHeader,
+                'referer': base.toString(),
+              },
+            );
+            final fromPage = page == null || page.status >= 400
+                ? null
+                : parseAsusWrtAppGet(page.body);
+            diag.add(
+              'ASUS etap strona po zalogowaniu $path: $base status '
+              '${page?.status ?? 'brak odpowiedzi'}, model '
+              '${fromPage?.model ?? 'brak'}, oprogramowanie '
+              '${fromPage?.firmware ?? 'brak'}',
+            );
+            if (fromPage?.model != null || fromPage?.firmware != null) {
+              parsed = fromPage;
+              break;
+            }
+          }
+        }
+        // Zamknij sesję, hasło i ciasteczka nie są zapisywane.
+        try {
+          await _panelRequest(
+            client,
+            'GET',
+            base.resolve('/Logout.asp'),
+            headers: {if (cookieHeader.isNotEmpty) 'cookie': cookieHeader},
+          );
+        } catch (_) {}
+        if (parsed?.model != null || parsed?.firmware != null) return parsed;
+        if (explicitReject && attempt == bodies.length - 1) {
+          diag.add('ASUS etap login.cgi: logowanie odrzucone przez router');
+          return const RouterLoginResult(
+            basis: 'logowanie ASUSWRT',
+            error: 'Logowanie odrzucone przez router ASUS. Sprawdź login i hasło do routera.',
+          );
+        }
+      }
       diag.add(
-        'ASUSWRT $base: zalogowano, ale panel nie podał modelu/firmware '
-        'w appGet.cgi',
+        'ASUS etap appGet.cgi: $base zalogowanie nie dało modelu/firmware'
+        '${explicitReject ? ' (panel zgłosił błędne dane)' : ''}',
       );
     }
     return null;
@@ -3460,6 +3606,12 @@ Future<RouterLoginResult> loginToRouter({
     diagnostic: diag.join('\n'),
   );
 
+  // ASUS najpierw: _loginAsus wysyła hasło dopiero, gdy panel wygląda
+  // na ASUSWRT, a wcześniejsze próby innych paneli mogłyby zablokować
+  // konto routera ASUS po błędnych logowaniach.
+  final asusFirst = await _loginAsus(gateway, username, password, diag);
+  if (asusFirst != null && asusFirst.ok) return withDiag(asusFirst);
+  if (asusFirst?.error != null) return withDiag(asusFirst!);
   for (final scheme in const ['http', 'https']) {
     final ubus = await _loginUbus(scheme, gateway, username, password, diag);
     if (ubus != null && ubus.ok) return withDiag(ubus);
@@ -3472,9 +3624,6 @@ Future<RouterLoginResult> loginToRouter({
   }
   final mikrotik = await _loginMikrotik(gateway, username, password, diag);
   if (mikrotik != null && mikrotik.ok) return withDiag(mikrotik);
-  final asus = await _loginAsus(gateway, username, password, diag);
-  if (asus != null && asus.ok) return withDiag(asus);
-  if (asus?.error != null) return withDiag(asus!);
   final vendor = await _loginVendorApi(gateway, username, password, diag);
   if (vendor != null && vendor.ok) return withDiag(vendor);
   final form = await _loginFormPanel(gateway, username, password, diag);

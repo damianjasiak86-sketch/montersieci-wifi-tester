@@ -263,7 +263,7 @@ class HardwareSpec {
 }
 
 const hardwareDbDate = '2027-01-01';
-const hardwareDbVersion = 20270101;
+const hardwareDbVersion = 20270102;
 
 /// Aktywna baza: wbudowana albo nowsza pobrana z internetu, połączona
 /// z lokalną bazą użytkownika (modele dodane przez montera ze strony
@@ -869,6 +869,21 @@ const List<HardwareSpec> hardwareDb = [
     defaultPanel: '192.168.1.1 albo router.asus.com',
     manufacturerUrl: 'https://www.asus.com/pl/',
     aliases: ['ZenWiFi XT9', 'XT9'],
+  ),
+  HardwareSpec(
+    manufacturer: 'ASUS',
+    model: 'ZenWiFi Pro XT12',
+    wifiGeneration: 'WiFi 6',
+    bandsAndSpeeds: '2,4 GHz do 1148 Mb/s + 5 GHz do 4804 Mb/s + 5 GHz do 4804 Mb/s (AX11000), AiMesh',
+    ports: '1× WAN 2,5 Gb/s, 1× LAN 2,5 Gb/s, 2× LAN 1 Gb/s na węzeł',
+    poe: 'brak',
+    power: 'AC 110–240 V (50–60 Hz), DC 19 V / 2,37 A albo 19,5 V / 2,31 A',
+    dimensions: '115 × 115 × 241 mm',
+    antennas: '10 wewnętrznych',
+    weight: '1500 g',
+    defaultPanel: '192.168.50.1 albo router.asus.com',
+    manufacturerUrl: 'https://www.asus.com/pl/networking-iot-servers/whole-home-mesh-systems/asus-zenwifi/asus-zenwifi-pro-xt12/techspec/',
+    aliases: ['ZenWiFi Pro XT12', 'XT12', 'ASUS ZenWiFi Pro XT12'],
   ),
   HardwareSpec(
     manufacturer: 'ASUS',

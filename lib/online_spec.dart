@@ -247,7 +247,7 @@ String onlineSpecCacheKey(String manufacturer, String model) {
     RegExp(r'[^a-z0-9]'),
     '',
   );
-  return 'onlineSpecV4:$norm';
+  return 'onlineSpecV5:$norm';
 }
 
 bool isManufacturerUrl(
@@ -663,9 +663,35 @@ String? extractPower(String text) {
         (m) => '${m.group(1)} W',
       )
       .trim();
+
+  // Format ASUS techspec, np. ZenWiFi Pro XT12:
+  // „AC Input : 110V~240V(50~60Hz)
+  //  DC Output : 19 V with max. 2.37 A current /
+  //              19.5 V with max. 2.31 A current”.
+  final asusAc = RegExp(
+    r'AC Input\s*:?\s*(\d{2,3})\s*V?\s*[~\-–]\s*(\d{2,3})\s*V\s*\(?\s*(\d{2})\s*[~\-–/]\s*(\d{2})\s*Hz',
+    caseSensitive: false,
+  ).firstMatch(flat);
+  final asusDc = RegExp(
+    r'DC Output\s*:?\s*(\d+(?:[.,]\d+)?)\s*V\s*(?:with\s+)?(?:max\.?\s*)?(\d+(?:[.,]\d+)?)\s*A(?:\s*current)?'
+    r'(?:\s*/\s*(\d+(?:[.,]\d+)?)\s*V\s*(?:with\s+)?(?:max\.?\s*)?(\d+(?:[.,]\d+)?)\s*A(?:\s*current)?)?',
+    caseSensitive: false,
+  ).firstMatch(flat);
+  if (asusDc != null) {
+    final dc = StringBuffer('DC ${asusDc.group(1)} V / ${asusDc.group(2)} A');
+    if (asusDc.group(3) != null && asusDc.group(4) != null) {
+      dc.write(' albo ${asusDc.group(3)} V / ${asusDc.group(4)} A');
+    }
+    if (asusAc != null) {
+      return 'AC ${asusAc.group(1)}–${asusAc.group(2)} V '
+          '(${asusAc.group(3)}–${asusAc.group(4)} Hz), $dc';
+    }
+    return dc.toString();
+  }
+
   final dc = RegExp(
     r'(?:zasilacz|power supply|power adapter|adapter|input|wejście|zasilanie|DC|⎓)?'
-    r'\s*:?\s*(\d+(?:[.,]\d+)?\s*V\s*(?:⎓|DC|/|,|=|-|–)?\s*\d+(?:[.,]\d+)?\s*A)\b',
+    r'\s*:?\s*(\d+(?:[.,]\d+)?\s*V\s*(?:⎓|DC|/|,|=|-|–|with|max\.?|current|prąd|\s){0,5}?\d+(?:[.,]\d+)?\s*A)\b',
     caseSensitive: false,
   ).firstMatch(flat);
   final ac = RegExp(
@@ -690,6 +716,69 @@ String? extractPower(String text) {
   ).firstMatch(flat);
   if (labelled != null) return norm(labelled.group(1)!);
   return null;
+}
+
+/// Strony wsparcia/instrukcji producenta dla dokładnego modelu, z których
+/// można wyciągnąć linki PDF. Dla ASUS strona techspec ma odpowiednik
+/// helpdesk_manual, a instrukcje leżą na dlcdnets.asus.com.
+List<String> manufacturerSupportManualUrls({
+  required String sourceUrl,
+  String manufacturer = '',
+  String model = '',
+}) {
+  final urls = <String>[];
+  void add(String u) {
+    if (u.isNotEmpty && !urls.contains(u)) urls.add(u);
+  }
+
+  final uri = Uri.tryParse(sourceUrl);
+  if (uri != null && uri.host.isNotEmpty) {
+    final path = uri.path;
+    for (final segment in const [
+      'techspec',
+      'tech-specs',
+      'specifications',
+      'specification',
+    ]) {
+      if (path.toLowerCase().contains('/$segment')) {
+        add(
+          uri
+              .replace(
+                path: path.replaceAll(
+                  RegExp('/$segment/?', caseSensitive: false),
+                  '/helpdesk_manual/',
+                ),
+                query: null,
+              )
+              .toString(),
+        );
+        add(
+          uri
+              .replace(
+                path: path.replaceAll(
+                  RegExp('/$segment/?', caseSensitive: false),
+                  '/helpdesk_download/',
+                ),
+                query: null,
+              )
+              .toString(),
+        );
+      }
+    }
+  }
+  final brand = _brandKey(manufacturer);
+  if (brand == 'asus' && model.trim().isNotEmpty) {
+    var m = model.trim();
+    if (m.toLowerCase().startsWith('asus ')) m = m.substring(5).trim();
+    final encoded = Uri.encodeComponent(m.toLowerCase());
+    add('https://www.asus.com/supportonly/$encoded/helpdesk_manual/');
+    add('https://www.asus.com/pl/supportonly/$encoded/helpdesk_manual/');
+  }
+  return urls
+      .where(
+        (u) => isManufacturerUrl(u, manufacturer: manufacturer, model: model),
+      )
+      .toList();
 }
 
 /// Linki do PDF producenta ze strony produktu: datasheet, dane
@@ -1465,25 +1554,74 @@ Future<OnlineSpecResult> fetchOnlineSpec({
         .where((k) => !(best?.fields.containsKey(k) ?? false))
         .toList();
     if (pdfCandidates.isEmpty && missingImportant.isNotEmpty) {
-      final pdfQuery =
-          'site:${domains.first} "$name" filetype:pdf datasheet manual';
-      diagnostic.add('Zapytanie PDF: $pdfQuery');
-      for (final (engineName, buildUrl) in engines) {
-        final html = await fetch(buildUrl(pdfQuery));
-        if (html == null || html.isEmpty || searchEngineBlocked(html)) {
-          diagnostic.add('$engineName PDF: brak wyników albo blokada');
+      // Najpierw strona wsparcia/instrukcji producenta dla dokładnego
+      // modelu (ASUS: helpdesk_manual), dopiero potem wyszukiwarka PDF.
+      final supportUrls = <String>{
+        for (final link in exactLinks)
+          ...manufacturerSupportManualUrls(
+            sourceUrl: link,
+            manufacturer: manufacturer,
+            model: searchModel,
+          ),
+        if (best != null)
+          ...manufacturerSupportManualUrls(
+            sourceUrl: best.sourceUrl,
+            manufacturer: manufacturer,
+            model: searchModel,
+          ),
+      };
+      for (final supportUrl in supportUrls.take(4)) {
+        onStage?.call('Sprawdzam instrukcję na stronie wsparcia producenta…');
+        final html = await fetch(Uri.parse(supportUrl));
+        if (html == null || html.isEmpty) {
+          diagnostic.add(
+            'Strona wsparcia producenta nie odpowiada: $supportUrl',
+          );
           continue;
         }
-        final found = extractSearchLinks(
+        final found = extractManufacturerPdfLinks(
           html,
-          model: searchModel,
+          baseUrl: supportUrl,
           manufacturer: manufacturer,
-        ).where((l) => l.toLowerCase().contains('.pdf')).toList();
+          model: searchModel,
+        );
         diagnostic.add(
-          '$engineName PDF: PDF producenta w wynikach: ${found.length}',
+          'Strona wsparcia producenta: $supportUrl, '
+          'linków PDF producenta: ${found.length}',
         );
         for (final l in found) {
           if (!pdfCandidates.contains(l)) pdfCandidates.add(l);
+        }
+        if (pdfCandidates.isNotEmpty) break;
+      }
+    }
+    if (pdfCandidates.isEmpty && missingImportant.isNotEmpty) {
+      final pdfQueries = <String>[
+        'site:${domains.first} "$name" filetype:pdf datasheet manual',
+        if (_brandKey(manufacturer) == 'asus')
+          'site:dlcdnets.asus.com "$searchModel" manual pdf',
+        'site:${domains.first} "$searchModel" "user manual" pdf',
+      ];
+      for (final pdfQuery in pdfQueries) {
+        diagnostic.add('Zapytanie PDF: $pdfQuery');
+        for (final (engineName, buildUrl) in engines) {
+          final html = await fetch(buildUrl(pdfQuery));
+          if (html == null || html.isEmpty || searchEngineBlocked(html)) {
+            diagnostic.add('$engineName PDF: brak wyników albo blokada');
+            continue;
+          }
+          final found = extractSearchLinks(
+            html,
+            model: searchModel,
+            manufacturer: manufacturer,
+          ).where((l) => l.toLowerCase().contains('.pdf')).toList();
+          diagnostic.add(
+            '$engineName PDF: PDF producenta w wynikach: ${found.length}',
+          );
+          for (final l in found) {
+            if (!pdfCandidates.contains(l)) pdfCandidates.add(l);
+          }
+          if (pdfCandidates.isNotEmpty) break;
         }
         if (pdfCandidates.isNotEmpty) break;
       }
