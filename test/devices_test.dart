@@ -595,6 +595,26 @@ void main() {
       );
     });
 
+    test('adresy etapów ASUS: pełne ścieżki bez pustego znaku zapytania', () {
+      final https = Uri(scheme: 'https', host: '192.168.50.1', port: 8443);
+      final http = Uri(scheme: 'http', host: '192.168.50.1', port: 80);
+      expect(asusStageUri(https, '/get_Nonce.cgi').toString(),
+          'https://192.168.50.1:8443/get_Nonce.cgi');
+      expect(asusStageUri(https, '/login_v2.cgi').toString(),
+          'https://192.168.50.1:8443/login_v2.cgi');
+      expect(asusStageUri(http, '/login.cgi').toString(),
+          'http://192.168.50.1/login.cgi');
+      final appGet = asusStageUri(
+          https, '/appGet.cgi', 'hook=nvram_get(productid)');
+      expect(appGet.path, '/appGet.cgi');
+      expect(appGet.query, contains('hook='));
+      // Diagnostyka: pełna ścieżka, bez query/tokenów i bez samego „?”.
+      expect(asusSafeDiagUri(appGet),
+          'https://192.168.50.1:8443/appGet.cgi');
+      expect(asusSafeDiagUri(https), 'https://192.168.50.1:8443/');
+      expect(asusSafeDiagUri(https), isNot(endsWith('?')));
+    });
+
     test('diagnostyka braku odpowiedzi: timeout i reset bez hasła', () {
       expect(panelErrorKind(TimeoutException('x')), 'timeout');
       expect(

@@ -2677,10 +2677,18 @@ Future<_PanelResponse?> _panelRequest(
   try {
     final req = await client.openUrl(method, uri).timeout(timeout);
     req.followRedirects = false;
+    // Wbudowane httpd routerów często nie obsługują chunked POST ani
+    // keep-alive między etapami logowania: wysyłamy Content-Length
+    // i zamykamy połączenie po każdej odpowiedzi panelu.
+    req.persistentConnection = false;
     req.headers.set('User-Agent', userAgent ?? 'MonterSieci-WiFi-Tester');
     headers.forEach(req.headers.set);
     if (contentType != null) req.headers.contentType = contentType;
-    if (body != null) req.write(body);
+    if (body != null) {
+      final bytes = utf8.encode(body);
+      req.contentLength = bytes.length;
+      req.add(bytes);
+    }
     final resp = await req.close().timeout(timeout);
     var text = await resp
         .transform(utf8.decoder)
@@ -3093,8 +3101,24 @@ Uri? asusLocalRedirect(Uri base, String location, String gateway) {
   return null;
 }
 
-/// Adres do diagnostyki bez tokenów w zapytaniu.
-String asusSafeDiagUri(Uri uri) => uri.replace(query: '').toString();
+/// Adres etapu panelu ASUS z pełną ścieżką, np.
+/// https://192.168.50.1:8443/get_Nonce.cgi. Puste query nie dokłada
+/// samego „?” na końcu adresu.
+Uri asusStageUri(Uri base, String path, [String? query]) => Uri(
+      scheme: base.scheme,
+      host: base.host,
+      port: base.hasPort ? base.port : null,
+      path: path.startsWith('/') ? path : '/$path',
+      query: query == null || query.isEmpty ? null : query,
+    );
+
+/// Adres do diagnostyki bez tokenów w zapytaniu i bez pustego „?”.
+String asusSafeDiagUri(Uri uri) => Uri(
+      scheme: uri.scheme,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: uri.path.isEmpty ? '/' : uri.path,
+    ).toString();
 
 /// Treści POST login.cgi ASUSWRT w kolejności prób. Pierwsza jest pełna
 /// jak formularz panelu, druga minimalna z samym login_authorization.
@@ -3304,14 +3328,15 @@ Future<RouterLoginResult?> _loginAsus(
       if (looksAsus(home)) detectedAsus = true;
 
       if (!looksAsus(home)) {
+        final loginPageUri = asusStageUri(base, '/Main_Login.asp');
         final loginPage = await _panelRequest(
-          client, 'GET', base.resolve('/Main_Login.asp'),
+          client, 'GET', loginPageUri,
           userAgent: browserUa,
         timeout: const Duration(seconds: 15),
         returnError: true,
         );
         diag.add(
-          'ASUS etap Main_Login.asp: ${asusSafeDiagUri(base)} status '
+          'ASUS etap Main_Login.asp: ${asusSafeDiagUri(loginPageUri)} status '
           '${loginPage?.diagStatus ?? 'brak odpowiedzi'}'
           '${loginPage == null ? '' : ', tytuł: ${_htmlTitle(loginPage.body) ?? 'brak'}'}',
         );
@@ -3334,8 +3359,9 @@ Future<RouterLoginResult?> _loginAsus(
       // Nowe firmware: wyzwanie nonce/cnonce. Samo zapytanie o nonce nie
       // zawiera hasła i potwierdza panel ASUSWRT przed wysłaniem danych.
       final requestId = asusRandomString(10);
+      final nonceUri = asusStageUri(base, '/get_Nonce.cgi');
       final nonceResp = await _panelRequest(
-        client, 'POST', base.resolve('/get_Nonce.cgi'),
+        client, 'POST', nonceUri,
         body: jsonEncode({'id': requestId}),
         contentType: ContentType.json,
         userAgent: browserUa,
@@ -3349,8 +3375,8 @@ Future<RouterLoginResult?> _loginAsus(
       );
       final nonce = nonceResp == null ? null : parseAsusNonce(nonceResp.body);
       diag.add(
-        'ASUS etap get_Nonce.cgi: ${asusSafeDiagUri(base)} status '
-        '${nonceResp?.status ?? 'brak odpowiedzi'}, nonce: '
+        'ASUS etap get_Nonce.cgi: ${asusSafeDiagUri(nonceUri)} '
+        '${nonceResp?.diagStatus ?? 'brak odpowiedzi'}, nonce: '
         '${nonce == null ? 'brak' : 'otrzymano'}',
       );
       if (nonce != null) detectedAsus = true;
@@ -3368,8 +3394,9 @@ Future<RouterLoginResult?> _loginAsus(
               requestId: requestId,
             )
           : asusLoginBodies(username, password).first;
+      final loginUri = asusStageUri(base, loginPath);
       final login = await _panelRequest(
-        client, 'POST', base.resolve(loginPath),
+        client, 'POST', loginUri,
         body: loginBody,
         contentType: ContentType('application', 'x-www-form-urlencoded'),
         userAgent: browserUa,
@@ -3387,8 +3414,8 @@ Future<RouterLoginResult?> _loginAsus(
       }.toList();
       final hasToken = cookies.any(isAsusSessionCookie);
       diag.add(
-        'ASUS etap $loginPath: ${asusSafeDiagUri(base)} status '
-        '${login?.status ?? 'brak odpowiedzi'}, ciasteczko sesji: '
+        'ASUS etap $loginPath: ${asusSafeDiagUri(loginUri)} '
+        '${login?.diagStatus ?? 'brak odpowiedzi'}, ciasteczko sesji: '
         '${hasToken ? 'tak' : 'nie'}, przekierowanie: '
         '${login?.location?.split('?').first ?? 'brak'}',
       );
@@ -3421,8 +3448,9 @@ Future<RouterLoginResult?> _loginAsus(
         for (final hookText in hooks) {
           if (parsed?.model != null && parsed?.firmware != null) break;
           final hook = Uri.encodeQueryComponent(hookText);
+          final appGetUri = asusStageUri(base, '/appGet.cgi', 'hook=$hook');
           final status = await _panelRequest(
-            client, 'GET', base.resolve('/appGet.cgi?hook=$hook'),
+            client, 'GET', appGetUri,
             userAgent: browserUa,
         timeout: const Duration(seconds: 15),
         returnError: true,
@@ -3439,8 +3467,8 @@ Future<RouterLoginResult?> _loginAsus(
                       basis: 'odczytane po zalogowaniu do routera (ASUSWRT), tylko odczyt',
                     );
           diag.add(
-            'ASUS etap appGet.cgi: ${asusSafeDiagUri(base)} status '
-            '${status?.status ?? 'brak odpowiedzi'}, model '
+            'ASUS etap appGet.cgi: ${asusSafeDiagUri(appGetUri)} '
+            '${status?.diagStatus ?? 'brak odpowiedzi'}, model '
             '${fromAppGet?.model ?? 'brak'}, oprogramowanie '
             '${fromAppGet?.firmware ?? 'brak'}',
           );
@@ -3469,7 +3497,7 @@ Future<RouterLoginResult?> _loginAsus(
                       );
             diag.add(
               'ASUS etap strona po zalogowaniu $path: '
-              '${asusSafeDiagUri(base)} status '
+              '${asusSafeDiagUri(asusStageUri(base, path))} status '
               '${page?.status ?? 'brak odpowiedzi'}, model '
               '${fromPage?.model ?? 'brak'}, oprogramowanie '
               '${fromPage?.firmware ?? 'brak'}',
@@ -3501,7 +3529,7 @@ Future<RouterLoginResult?> _loginAsus(
         );
       }
       diag.add(
-        'ASUS etap appGet.cgi: ${asusSafeDiagUri(base)} zalogowanie nie dało '
+        'ASUS etap appGet.cgi: ${asusSafeDiagUri(asusStageUri(base, '/appGet.cgi'))} zalogowanie nie dało '
         'modelu/firmware (ciasteczko sesji: ${hasToken ? 'tak' : 'nie'})',
       );
       // Próbuj kolejną drogę panelu (HTTPS 8443 / HTTP), bez innych paneli.
