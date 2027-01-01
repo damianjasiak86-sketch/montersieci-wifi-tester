@@ -105,6 +105,12 @@ HardwareSpec? _parseImported(Object? item, List<String> reasons) {
     reasons.add('$manufacturer $model: źródło spoza strony producenta ($url)');
     return null;
   }
+  final pdfUrl = optField('pdfUrl');
+  if (pdfUrl != null &&
+      !isManufacturerUrl(pdfUrl, manufacturer: manufacturer, model: model)) {
+    reasons.add('$manufacturer $model: PDF spoza strony producenta ($pdfUrl)');
+    return null;
+  }
   final aliasesRaw = item['aliases'];
   final aliases = <String>[
     if (aliasesRaw is List)
@@ -120,6 +126,10 @@ HardwareSpec? _parseImported(Object? item, List<String> reasons) {
     poe: optField('poe'),
     power: optField('power'),
     dimensions: optField('dimensions'),
+    antennas: optField('antennas'),
+    weight: optField('weight'),
+    operatingTemperature: optField('operatingTemperature'),
+    pdfUrl: pdfUrl,
     firmware: firmware,
     userAdded: true,
     addedAt: optField('addedAt'),
@@ -220,12 +230,16 @@ SharedDbProposal buildSharedDbProposal(HardwareSpec spec, {DateTime? at}) {
       '${line('PoE', spec.poe)}'
       '${line('Zasilanie', spec.power)}'
       '${line('Wymiary', spec.dimensions)}'
+      '${line('Anteny', spec.antennas)}'
+      '${line('Waga', spec.weight)}'
+      '${line('Temperatura pracy', spec.operatingTemperature)}'
       '${line('Oprogramowanie', spec.firmware)}'
       '${line('Domyślny adres panelu', spec.defaultPanel)}'
       '- Źródło producenta: ${spec.manufacturerUrl}\n'
+      '${line('PDF producenta (datasheet/instrukcja)', spec.pdfUrl)}'
       '- Data pobrania specyfikacji: ${spec.addedAt ?? date}\n'
       '- Data propozycji: $date\n\n'
-      'Specyfikacja pochodzi ze strony producenta. Propozycja czeka na '
+      'Specyfikacja pochodzi ze strony/PDF producenta. Propozycja czeka na '
       'sprawdzenie i zatwierdzenie przez właściciela repozytorium; '
       'raz w miesiącu zatwierdzone wpisy trafiają do aktualizacji '
       'wspólnej bazy.\n\n'

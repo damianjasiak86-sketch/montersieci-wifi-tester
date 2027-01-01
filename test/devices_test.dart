@@ -498,4 +498,35 @@ void main() {
       expect(d.summary, contains('LLMNR 1'));
     });
   });
+
+  group('ASUSWRT logowanie i firmware', () {
+    test('ekran wyboru bezpieczne/niebezpieczne prowadzi do HTTPS', () {
+      const html =
+          '<html><body><h1>ASUS Router</h1>'
+          '<p>Please choose secure connection or insecure connection.</p>'
+          '<a href="https://192.168.50.1:8443/Main_Login.asp">Secure connection</a>'
+          '<a href="http://192.168.50.1/Main_Login.asp">Insecure connection</a>'
+          '</body></html>';
+      expect(isAsusConnectionChoice(html), isTrue);
+      final uri = asusSecureConnectionUri(
+        html,
+        Uri.parse('http://192.168.50.1/'),
+      );
+      expect(uri?.scheme, 'https');
+      expect(uri?.port, 8443);
+      expect(uri?.path, '/Main_Login.asp');
+    });
+
+    test('appGet ASUSWRT: model, firmware i wersja sprzetowa', () {
+      final r = parseAsusWrtAppGet(
+        '{"productid":"RT-AX58U","firmware":"3.0.0.4",'
+        '"buildno":"388_24762","extendno":"0","hw_version":"1.0"}',
+      );
+      expect(r?.manufacturer, 'ASUS');
+      expect(r?.model, 'RT-AX58U');
+      expect(r?.firmware, 'ASUSWRT 3.0.0.4.388_24762');
+      expect(r?.boardName, contains('1.0'));
+      expect(r?.basis, contains('odczytane po zalogowaniu'));
+    });
+  });
 }

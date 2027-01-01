@@ -1984,7 +1984,14 @@ Future<String?> fetchFaviconHash(String gatewayIp) async {
       ..badCertificateCallback = (cert, host, p) => true;
     try {
       final req = await client
-          .getUrl(Uri(scheme: scheme, host: gatewayIp, port: port, path: '/favicon.ico'))
+          .getUrl(
+            Uri(
+              scheme: scheme,
+              host: gatewayIp,
+              port: port,
+              path: '/favicon.ico',
+            ),
+          )
           .timeout(const Duration(seconds: 2));
       final resp = await req.close().timeout(const Duration(seconds: 2));
       if (resp.statusCode >= 400) continue;
@@ -2209,7 +2216,8 @@ RouterIdentification identifyRouter({
     hostname,
   ].whereType<String>().join(' ');
   final panelText = '${panel?.allText ?? ''} ${panelServer ?? ''}';
-  final signalText = '${services.join(' ')} ${openPorts.join(' ')} ${upnpDeviceType ?? ''} ${ssid ?? ''} ${gateway ?? ''}';
+  final signalText =
+      '${services.join(' ')} ${openPorts.join(' ')} ${upnpDeviceType ?? ''} ${ssid ?? ''} ${gateway ?? ''}';
   final allText = '$upnpText $panelText ${sshBanner ?? ''} $signalText';
   final firmware = detectFirmware(allText);
 
@@ -2499,7 +2507,10 @@ RouterLoginResult? parsePanelPage(String body, {required String basis}) {
   String? looseField(List<String> keys) {
     for (final key in keys) {
       final patterns = [
-        RegExp('''["']?$key["']?\\s*[:=]\\s*["']?([A-Za-z0-9][A-Za-z0-9 .\\-/]{1,50})["']?''', caseSensitive: false),
+        RegExp(
+          '''["']?$key["']?\\s*[:=]\\s*["']?([A-Za-z0-9][A-Za-z0-9 .\\-/]{1,50})["']?''',
+          caseSensitive: false,
+        ),
         RegExp('<$key>([^<]{2,60})</$key>', caseSensitive: false),
       ];
       for (final pattern in patterns) {
@@ -2521,7 +2532,18 @@ RouterLoginResult? parsePanelPage(String body, {required String basis}) {
     'board_name',
     'boardName',
   ]);
-  model ??= looseField(['productid','modelName','deviceModel','productName','productModel','hardwareModel','routerModel','ModelName','DeviceModel','ProductName']);
+  model ??= looseField([
+    'productid',
+    'modelName',
+    'deviceModel',
+    'productName',
+    'productModel',
+    'hardwareModel',
+    'routerModel',
+    'ModelName',
+    'DeviceModel',
+    'ProductName',
+  ]);
   final manufacturerField = jsonField([
     'manufacturer',
     'vendor',
@@ -2848,6 +2870,263 @@ Future<RouterLoginResult?> _loginMikrotik(
   }
 }
 
+/// Czy strona to ekran ASUS wyboru połączenia bezpiecznego /
+/// niebezpiecznego przed panelem logowania.
+bool isAsusConnectionChoice(String body) {
+  final lower = body.toLowerCase();
+  final secure =
+      lower.contains('secure connection') ||
+      lower.contains('połączenie bezpieczne') ||
+      lower.contains('bezpieczne połączenie') ||
+      lower.contains('https');
+  final insecure =
+      lower.contains('insecure connection') ||
+      lower.contains('połączenie niebezpieczne') ||
+      lower.contains('niebezpieczne połączenie') ||
+      lower.contains('not secure');
+  return secure &&
+      insecure &&
+      (lower.contains('asus') || lower.contains('8443'));
+}
+
+/// Adres połączenia bezpiecznego (HTTPS) z ekranu wyboru ASUS.
+/// Preferuje link HTTPS z treści strony, zapasowo https://brama:8443.
+Uri? asusSecureConnectionUri(String body, Uri base) {
+  if (!isAsusConnectionChoice(body)) return null;
+  final hrefs = RegExp(
+    r'''href\s*=\s*["']([^"']+)["']|location\.href\s*=\s*["']([^"']+)["']|window\.location\s*=\s*["']([^"']+)["']''',
+    caseSensitive: false,
+  ).allMatches(body);
+  for (final m in hrefs) {
+    final href = m.group(1) ?? m.group(2) ?? m.group(3) ?? '';
+    if (href.isEmpty) continue;
+    final uri = base.resolve(href.replaceAll('&amp;', '&'));
+    if (uri.scheme == 'https') return uri;
+  }
+  final portMatch = RegExp(r'https://[^/"\s]+:(\d+)').firstMatch(body);
+  final port = int.tryParse(portMatch?.group(1) ?? '') ?? 8443;
+  return Uri(scheme: 'https', host: base.host, port: port);
+}
+
+/// Parsuje odpowiedź ASUSWRT appGet.cgi: productid, firmware, buildno,
+/// extendno, hw_version. Wersja oprogramowania składana jest jak w panelu,
+/// np. ASUSWRT 3.0.0.4.388_24762.
+RouterLoginResult? parseAsusWrtAppGet(String body) {
+  String? field(String key) {
+    final patterns = [
+      RegExp('"$key"\\s*:\\s*"([^"]+)"', caseSensitive: false),
+      RegExp("'$key'\\s*:\\s*'([^']+)'", caseSensitive: false),
+      RegExp('$key\\s*=\\s*"?([A-Za-z0-9._\\-]+)"?', caseSensitive: false),
+    ];
+    for (final p in patterns) {
+      final v = p.firstMatch(body)?.group(1)?.trim();
+      if (v != null && v.isNotEmpty && v.toLowerCase() != 'null') return v;
+    }
+    return null;
+  }
+
+  final model = field('productid') ?? field('product_id');
+  final firmware = field('firmware');
+  final buildno = field('buildno');
+  final extendno = field('extendno');
+  final hw = field('hw_version') ?? field('hardware_version');
+  if (model == null && firmware == null && buildno == null) return null;
+  String? version;
+  if (firmware != null && buildno != null) {
+    version = 'ASUSWRT $firmware.$buildno';
+    if (extendno != null && extendno.isNotEmpty && extendno != '0') {
+      version = '${version}_$extendno';
+    }
+  } else if (buildno != null) {
+    version = 'ASUSWRT $buildno';
+  } else if (firmware != null) {
+    version = 'ASUSWRT $firmware';
+  }
+  return RouterLoginResult(
+    manufacturer: 'ASUS',
+    model: model,
+    boardName: hw == null ? null : 'wersja sprzętowa $hw',
+    firmware: version,
+    basis: 'odczytane po zalogowaniu do routera (ASUSWRT), tylko odczyt',
+  );
+}
+
+Future<RouterLoginResult?> _loginAsus(
+  String gateway,
+  String username,
+  String password,
+  List<String> diag,
+) async {
+  final client = _localClient();
+  try {
+    // Najpierw HTTPS 8443 (połączenie bezpieczne, certyfikat self-signed
+    // routera akceptowany tylko do bramy), potem HTTP, gdzie nowe
+    // firmware pokazuje ekran wyboru bezpieczne/niebezpieczne.
+    final bases = <Uri>[
+      Uri(scheme: 'https', host: gateway, port: 8443),
+      Uri(scheme: 'http', host: gateway, port: 80),
+      Uri(scheme: 'https', host: gateway, port: 443),
+    ];
+    final tried = <String>{};
+    for (final startBase in bases) {
+      var base = startBase;
+      if (!tried.add(base.toString())) continue;
+      var home = await _panelRequest(client, 'GET', base);
+      if (home == null) {
+        diag.add('ASUSWRT $base: brak odpowiedzi');
+        continue;
+      }
+      // Przekierowanie albo ekran wyboru połączenia: idziemy w HTTPS.
+      final choice = asusSecureConnectionUri(home.body, base);
+      if (choice != null) {
+        diag.add(
+          'ASUSWRT: ekran wyboru połączenia bezpieczne/niebezpieczne, '
+          'wybieram bezpieczne $choice',
+        );
+        base = Uri(scheme: choice.scheme, host: choice.host, port: choice.port);
+        if (!tried.add(base.toString()) && base != startBase) {
+          // Ten adres już próbowaliśmy jako pierwszy; kontynuuj logowanie
+          // na nim z ciasteczkami ekranu wyboru.
+        }
+        home = await _panelRequest(
+          client,
+          'GET',
+          choice.path.isEmpty ? base : choice,
+          headers: home.cookies.isEmpty
+              ? const {}
+              : {'cookie': home.cookies.join('; ')},
+        );
+        if (home == null) {
+          diag.add('ASUSWRT $base: brak odpowiedzi po wyborze HTTPS');
+          continue;
+        }
+      } else if (home.location != null &&
+          (home.status == 301 || home.status == 302 || home.status == 303)) {
+        final target = base.resolve(home.location!);
+        diag.add('ASUSWRT: przekierowanie panelu na $target');
+        base = Uri(scheme: target.scheme, host: target.host, port: target.port);
+        home = await _panelRequest(client, 'GET', target);
+        if (home == null) continue;
+        final choice2 = asusSecureConnectionUri(home.body, base);
+        if (choice2 != null) {
+          diag.add(
+            'ASUSWRT: ekran wyboru połączenia po przekierowaniu, '
+            'wybieram bezpieczne $choice2',
+          );
+          base = Uri(
+            scheme: choice2.scheme,
+            host: choice2.host,
+            port: choice2.port,
+          );
+          home = await _panelRequest(client, 'GET', choice2);
+          if (home == null) continue;
+        }
+      }
+      final looksAsus =
+          home.body.toLowerCase().contains('asus') ||
+          home.cookies.any((c) => c.startsWith('asus_token'));
+      if (!looksAsus) {
+        diag.add(
+          'ASUSWRT $base: to nie jest panel ASUS '
+          '(status ${home.status}, tytuł: ${_htmlTitle(home.body) ?? 'brak'})',
+        );
+        continue;
+      }
+      final auth = base64Encode(utf8.encode('$username:$password'));
+      final login = await _panelRequest(
+        client,
+        'POST',
+        base.resolve('/login.cgi'),
+        body:
+            'group_id=&action_mode=&action_script=&action_wait=5'
+            '&current_page=Main_Login.asp&next_page=index.asp'
+            '&login_authorization=${Uri.encodeQueryComponent(auth)}'
+            '&login_username=${Uri.encodeQueryComponent(username)}'
+            '&login_passwd=${Uri.encodeQueryComponent(base64Encode(utf8.encode(password)))}',
+        contentType: ContentType('application', 'x-www-form-urlencoded'),
+        headers: {
+          'referer': base.resolve('/Main_Login.asp').toString(),
+          if (home.cookies.isNotEmpty) 'cookie': home.cookies.join('; '),
+        },
+      );
+      if (login == null) {
+        diag.add('ASUSWRT $base/login.cgi: brak odpowiedzi');
+        continue;
+      }
+      final cookies = {...home.cookies, ...login.cookies}.toList();
+      final hasToken = cookies.any((c) => c.startsWith('asus_token'));
+      final loginText = sanitizeDiagnostic(login.body, maxLength: 300);
+      if (!hasToken &&
+          (login.body.toLowerCase().contains('incorrect') ||
+              login.body.toLowerCase().contains('invalid') ||
+              login.body.toLowerCase().contains('błędne') ||
+              login.status == 401)) {
+        diag.add('ASUSWRT $base: logowanie odrzucone (błędny login/hasło)');
+        return const RouterLoginResult(
+          basis: 'logowanie ASUSWRT',
+          error: 'Logowanie odrzucone przez router ASUS. Sprawdź login i hasło do routera.',
+        );
+      }
+      if (cookies.isEmpty) {
+        diag.add(
+          'ASUSWRT $base/login.cgi: brak ciasteczka sesji '
+          '(status ${login.status}, treść: $loginText)',
+        );
+        continue;
+      }
+      final cookieHeader = cookies.join('; ');
+      final hook = Uri.encodeQueryComponent(
+        'nvram_get(productid);nvram_get(firmware);nvram_get(buildno);'
+        'nvram_get(extendno);nvram_get(hw_version)',
+      );
+      final status = await _panelRequest(
+        client,
+        'GET',
+        base.resolve('/appGet.cgi?hook=$hook'),
+        headers: {
+          'cookie': cookieHeader,
+          'referer': base.resolve('/index.asp').toString(),
+        },
+      );
+      RouterLoginResult? parsed;
+      if (status != null && status.status < 400) {
+        parsed =
+            parseAsusWrtAppGet(status.body) ??
+            parsePanelPage(
+              status.body,
+              basis:
+                  'odczytane po zalogowaniu do routera (ASUSWRT), tylko odczyt',
+            );
+        diag.add(
+          'ASUSWRT $base/appGet.cgi: status ${status.status}, '
+          'model ${parsed?.model ?? 'brak'}, '
+          'oprogramowanie ${parsed?.firmware ?? 'brak'}',
+        );
+      } else {
+        diag.add(
+          'ASUSWRT $base/appGet.cgi: status ${status?.status ?? 'brak odpowiedzi'}',
+        );
+      }
+      // Zamknij sesję, hasło i ciasteczka nie są zapisywane.
+      try {
+        await _panelRequest(
+          client,
+          'GET',
+          base.resolve('/Logout.asp'),
+          headers: {'cookie': cookieHeader},
+        );
+      } catch (_) {}
+      if (parsed?.model != null || parsed?.firmware != null) return parsed;
+      diag.add(
+        'ASUSWRT $base: zalogowano, ale panel nie podał modelu/firmware '
+        'w appGet.cgi',
+      );
+    }
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
 
 /// Celowane, tylko-do-odczytu endpointy paneli producentów. Próbujemy je
 /// przed ogólnym formularzem, żeby nie zgadywać pól logowania i nie
@@ -2862,42 +3141,6 @@ Future<RouterLoginResult?> _loginVendorApi(
   final client = _localClient();
   final basic = 'Basic ${base64Encode(utf8.encode('$username:$password'))}';
   try {
-    // ASUSWRT: login.cgi + appGet.cgi z productid/firmware.
-    for (final (scheme, port) in const [('http', 80), ('https', 8443)]) {
-      final base = Uri(scheme: scheme, host: gateway, port: port);
-      final login = await _panelRequest(
-        client,
-        'POST',
-        base.resolve('/login.cgi'),
-        body:
-            'login_username=${Uri.encodeQueryComponent(username)}'
-            '&login_passwd=${Uri.encodeQueryComponent(base64Encode(utf8.encode(password)))}',
-        contentType: ContentType('application', 'x-www-form-urlencoded'),
-        headers: {'referer': base.toString()},
-      );
-      if (login == null) continue;
-      final cookies = login.cookies.join('; ');
-      if (cookies.isEmpty) continue;
-      final hook = Uri.encodeQueryComponent(
-        'nvram_get(productid);nvram_get(firmware);nvram_get(buildno);'
-        'nvram_get(extendno);nvram_get(hw_version)',
-      );
-      final status = await _panelRequest(
-        client,
-        'GET',
-        base.resolve('/appGet.cgi?hook=$hook'),
-        headers: {'cookie': cookies, 'referer': base.toString()},
-      );
-      if (status != null && status.status < 400) {
-        final parsed = parsePanelPage(
-          status.body,
-          basis: 'odczytane po zalogowaniu do routera (ASUSWRT), tylko odczyt',
-        );
-        diag.add('ASUSWRT $scheme:$port: status ${status.status}');
-        if (parsed?.model != null) return parsed;
-      }
-    }
-
     // Endpointy GET z Basic Auth / sesją panelu: Netgear, Huawei,
     // Xiaomi, FRITZ!Box, Zyxel, Cisco RV, TP-Link/Mercusys/Tenda.
     const getPaths = [
@@ -2954,7 +3197,8 @@ Future<RouterLoginResult?> _loginVendorApi(
     if (hnap != null && hnap.status < 400) {
       final parsed = parsePanelPage(
         hnap.body,
-        basis: 'odczytane po zalogowaniu do routera (D-Link HNAP), tylko odczyt',
+        basis:
+            'odczytane po zalogowaniu do routera (D-Link HNAP), tylko odczyt',
       );
       diag.add('D-Link HNAP: status ${hnap.status}');
       if (parsed?.model != null) return parsed;
@@ -2967,14 +3211,14 @@ Future<RouterLoginResult?> _loginVendorApi(
       contentType: ContentType.json,
       headers: {
         'authorization': basic,
-        'X-JNAP-Action':
-            'http://linksys.com/jnap/core/GetDeviceInfo',
+        'X-JNAP-Action': 'http://linksys.com/jnap/core/GetDeviceInfo',
       },
     );
     if (jnap != null && jnap.status < 400) {
       final parsed = parsePanelPage(
         jnap.body,
-        basis: 'odczytane po zalogowaniu do routera (Linksys JNAP), tylko odczyt',
+        basis:
+            'odczytane po zalogowaniu do routera (Linksys JNAP), tylko odczyt',
       );
       diag.add('Linksys JNAP: status ${jnap.status}');
       if (parsed?.model != null) return parsed;
@@ -3228,6 +3472,9 @@ Future<RouterLoginResult> loginToRouter({
   }
   final mikrotik = await _loginMikrotik(gateway, username, password, diag);
   if (mikrotik != null && mikrotik.ok) return withDiag(mikrotik);
+  final asus = await _loginAsus(gateway, username, password, diag);
+  if (asus != null && asus.ok) return withDiag(asus);
+  if (asus?.error != null) return withDiag(asus!);
   final vendor = await _loginVendorApi(gateway, username, password, diag);
   if (vendor != null && vendor.ok) return withDiag(vendor);
   final form = await _loginFormPanel(gateway, username, password, diag);

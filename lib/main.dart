@@ -2852,7 +2852,8 @@ class _HardwarePageState extends State<HardwarePage> {
         title: const Text('Pobrać specyfikację online?'),
         content: Text(
           'Nazwa modelu „$manufacturer $model” zostanie wysłana do '
-          'wyszukiwarki, a potem pobrana zostanie strona producenta. '
+          'wyszukiwarki, a potem pobrana zostanie strona i PDF '
+          '(datasheet/instrukcja) producenta. '
           'Potrzebny jest internet. Dane klienta ani hasła nie są wysyłane. '
           'Pobrana specyfikacja zapisze się na telefonie i będzie działać offline.',
         ),
@@ -3003,7 +3004,7 @@ class _HardwarePageState extends State<HardwarePage> {
       if (onlineValue != null && onlineValue.isNotEmpty) return onlineValue;
       if (specValue != null && specValue.isNotEmpty) return specValue;
       return hasOnlineFields
-          ? 'nie podano na stronie producenta'
+          ? 'nie podano u producenta (strona ani PDF)'
           : 'brak danych';
     }
 
@@ -3016,7 +3017,7 @@ class _HardwarePageState extends State<HardwarePage> {
             ? onlineSplit.lan
             : spec?.lanPorts ??
                   (hasOnlineFields
-                      ? 'nie podano na stronie producenta'
+                      ? 'nie podano u producenta (strona ani PDF)'
                       : 'brak danych'));
     final wanPortsValue =
         onlineFields['Porty WAN'] ??
@@ -3024,7 +3025,7 @@ class _HardwarePageState extends State<HardwarePage> {
             ? onlineSplit.wan
             : spec?.wanPorts ??
                   (hasOnlineFields
-                      ? 'nie podano na stronie producenta'
+                      ? 'nie podano u producenta (strona ani PDF)'
                       : 'brak danych'));
     final rows = <(String, String)>[
       ('Producent', displayManufacturer ?? 'nie wykryto'),
@@ -3038,6 +3039,16 @@ class _HardwarePageState extends State<HardwarePage> {
         ('PoE', value('PoE', spec?.poe)),
         ('Zasilanie', value('Zasilanie', spec?.power)),
         ('Wymiary', value('Wymiary', spec?.dimensions)),
+        if (onlineFields['Anteny'] != null || spec?.antennas != null)
+          ('Anteny', value('Anteny', spec?.antennas)),
+        if (onlineFields['Waga'] != null || spec?.weight != null)
+          ('Waga', value('Waga', spec?.weight)),
+        if (onlineFields['Temperatura pracy'] != null ||
+            spec?.operatingTemperature != null)
+          (
+            'Temperatura pracy',
+            value('Temperatura pracy', spec?.operatingTemperature),
+          ),
         (
           'Domyślny adres panelu',
           value('Domyślny adres panelu', spec?.defaultPanel),
@@ -3119,7 +3130,9 @@ class _HardwarePageState extends State<HardwarePage> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
-                  'Pobrane online ze strony producenta, ${online.fetchedAt}',
+                  online.pdfUrl.isNotEmpty
+                      ? 'Pobrane online ze strony i PDF producenta, ${online.fetchedAt}'
+                      : 'Pobrane online ze strony producenta, ${online.fetchedAt}',
                   style: const TextStyle(
                     color: cyan,
                     fontSize: 13,
@@ -3132,7 +3145,7 @@ class _HardwarePageState extends State<HardwarePage> {
                   padding: EdgeInsets.only(bottom: 8),
                   child: Text(
                     'Specyfikacji nie udało się odczytać automatycznie ze '
-                    'strony producenta. Otwórz stronę producenta poniżej.',
+                    'strony ani PDF producenta. Otwórz stronę producenta poniżej.',
                     style: TextStyle(fontSize: 15, height: 1.35),
                   ),
                 ),
@@ -3151,6 +3164,22 @@ class _HardwarePageState extends State<HardwarePage> {
                   ),
                 ),
               ),
+              if (online.pdfUrl.isNotEmpty)
+                InkWell(
+                  onTap: () => _openUrl(online.pdfUrl),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      'PDF producenta (datasheet/instrukcja):\n${online.pdfUrl}',
+                      style: const TextStyle(
+                        color: cyan,
+                        fontSize: 14,
+                        decoration: TextDecoration.underline,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ),
               if (canAdd)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -3464,7 +3493,7 @@ class _HardwarePageState extends State<HardwarePage> {
         spec?.firmware ??
         appManaged?.value ??
         (onlineSpec != null
-            ? 'nie podano na stronie producenta'
+            ? 'nie podano u producenta (strona ani PDF)'
             : 'nie wykryto');
     final firmwareSource = detectedFirmware != null
         ? DataSource.detected

@@ -14,6 +14,10 @@ class HardwareSpec {
     this.poe,
     this.power,
     this.dimensions,
+    this.antennas,
+    this.weight,
+    this.operatingTemperature,
+    this.pdfUrl,
     this.firmware,
     this.userAdded = false,
     this.addedAt,
@@ -32,6 +36,13 @@ class HardwareSpec {
   final String? poe;
   final String? power;
   final String? dimensions;
+  final String? antennas;
+  final String? weight;
+  final String? operatingTemperature;
+
+  /// Link do PDF producenta (datasheet/instrukcja), jeśli specyfikacja
+  /// była uzupełniana z PDF. Tylko oficjalna domena producenta.
+  final String? pdfUrl;
 
   /// Oprogramowanie/firmware podane przez producenta (wpisy montera
   /// z specyfikacji online); dla bazy wbudowanej zwykle brak.
@@ -70,6 +81,11 @@ class HardwareSpec {
     if (poe != null) 'poe': poe,
     if (power != null) 'power': power,
     if (dimensions != null) 'dimensions': dimensions,
+    if (antennas != null) 'antennas': antennas,
+    if (weight != null) 'weight': weight,
+    if (operatingTemperature != null)
+      'operatingTemperature': operatingTemperature,
+    if (pdfUrl != null) 'pdfUrl': pdfUrl,
     if (firmware != null) 'firmware': firmware,
     if (userAdded) 'userAdded': true,
     if (addedAt != null) 'addedAt': addedAt,
@@ -97,6 +113,10 @@ class HardwareSpec {
     final poe = json['poe'];
     final power = json['power'];
     final dimensions = json['dimensions'];
+    final antennas = json['antennas'];
+    final weight = json['weight'];
+    final operatingTemperature = json['operatingTemperature'];
+    final pdfUrl = json['pdfUrl'];
     final firmware = json['firmware'];
     final addedAt = json['addedAt'];
     final sourceNote = json['sourceNote'];
@@ -104,6 +124,10 @@ class HardwareSpec {
       poe,
       power,
       dimensions,
+      antennas,
+      weight,
+      operatingTemperature,
+      pdfUrl,
       firmware,
       addedAt,
       sourceNote,
@@ -119,6 +143,10 @@ class HardwareSpec {
       poe: poe as String?,
       power: power as String?,
       dimensions: dimensions as String?,
+      antennas: antennas as String?,
+      weight: weight as String?,
+      operatingTemperature: operatingTemperature as String?,
+      pdfUrl: pdfUrl as String?,
       firmware: firmware as String?,
       userAdded: json['userAdded'] == true,
       addedAt: addedAt as String?,
@@ -162,7 +190,8 @@ class HardwareSpec {
   int? countOf(String seg) {
     final l = seg.toLowerCase();
     var m = RegExp(r'(\d+)\s*[×x](?=[\s\d])').firstMatch(l);
-    m ??= RegExp(r'(\d+)\s*(?:gigabit\s*)?(?:lan|wan|ethernet|port)').firstMatch(l);
+    m ??= RegExp(r'(\d+)\s*(?:gigabit\s*)?(?:lan|wan|ethernet|port)')
+        .firstMatch(l);
     m ??= RegExp(r'(?:lan|wan|ethernet|port\w*)\s*[:\-]?\s*(\d+)')
         .firstMatch(l);
     if (m != null) return int.tryParse(m.group(1)!);

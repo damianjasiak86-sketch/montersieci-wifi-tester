@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:montersieci_wifi_tester/devices.dart';
 import 'package:montersieci_wifi_tester/hardware_db.dart';
@@ -448,5 +451,135 @@ void main() {
     expect(entry, isNotNull);
     expect(entry!.lanPorts, contains('Gb/s'));
     expect(entry.userAdded, isTrue);
+  });
+
+  test('zasilanie w roznych zapisach producenta', () {
+    expect(extractPower('Power Supply: 12V/1.5A'), '12 V / 1.5 A');
+    expect(extractPower('Zasilanie 12 V ⎓ 1,5 A'), contains('12 V'));
+    expect(extractPower('zasilacz 12V/2A'), contains('2 A'));
+    expect(extractPower('DC 5V/2A'), contains('5 V'));
+    expect(
+      extractPower('Power Supply: 100-240V~50/60Hz'),
+      contains('100-240 V'),
+    );
+    expect(
+      extractPower('Power Consumption: Max 18W'),
+      contains('pobór mocy 18 W'),
+    );
+    expect(extractPower('brak danych o zasilaniu'), isNull);
+  });
+
+  test(
+    'PDF producenta: linki datasheet, inne modele i posrednie odrzucone',
+    () {
+      const html =
+          '<a href="/pl/support/rt-ax58u-datasheet.pdf">Datasheet</a>'
+          '<a href="https://www.asus.com/pl/rt-ax53u-manual.pdf">Manual RT-AX53U</a>'
+          '<a href="https://example.com/rt-ax58u-datasheet.pdf">sklep</a>'
+          '<a href="/pl/rt-ax58u-firmware.pdf">Firmware notes</a>';
+      final links = extractManufacturerPdfLinks(
+        html,
+        baseUrl: 'https://www.asus.com/pl/networking/rt-ax58u/',
+        manufacturer: 'ASUS',
+        model: 'RT-AX58U',
+      );
+      expect(links.first, contains('rt-ax58u-datasheet.pdf'));
+      expect(links.any((l) => l.contains('example.com')), isFalse);
+      expect(
+        pdfMatchesModel(
+          url: 'https://www.asus.com/pl/rt-ax53u-manual.pdf',
+          text: 'ASUS RT-AX53U User Manual Power Supply 12V/2A',
+          manufacturer: 'ASUS',
+          model: 'RT-AX58U',
+        ),
+        isFalse,
+      );
+      expect(
+        pdfMatchesModel(
+          url: 'https://example.com/rt-ax58u.pdf',
+          text: 'ASUS RT-AX58U datasheet',
+          manufacturer: 'ASUS',
+          model: 'RT-AX58U',
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test('tekst PDF i laczenie pol strona + PDF', () {
+    final content =
+        'BT (ASUS RT-AX58U Datasheet) Tj '
+        '(Power Supply: 12V/2A) Tj '
+        '(Ethernet Ports 1x Gigabit WAN 4x Gigabit LAN) Tj '
+        '(Dimensions 224 x 160 x 56 mm) Tj '
+        '(Antenna 4 external antennas 5 dBi) Tj '
+        '(Weight 0.54 kg) Tj '
+        '(Operating Temperature 0 to 40 °C) Tj ET';
+    final compressed = ZLibEncoder().convert(utf8.encode(content));
+    final pdf = <int>[
+      ...utf8.encode(
+        '%PDF-1.4\n1 0 obj\n<< /Length ${compressed.length} /Filter /FlateDecode >>\nstream\n',
+      ),
+      ...compressed,
+      ...utf8.encode('\nendstream\nendobj\n%%EOF'),
+    ];
+    final text = extractPdfText(pdf);
+    expect(text, contains('RT-AX58U'));
+    expect(text, contains('12V/2A'));
+    final pdfFields = parseSpecText(
+      text,
+      manufacturer: 'ASUS',
+      model: 'RT-AX58U',
+    );
+    expect(pdfFields['Zasilanie'], contains('12 V'));
+    expect(pdfFields['Porty LAN'], '4 × 1 Gb/s');
+    expect(pdfFields['Anteny'], contains('dBi'));
+    final merged = mergeSpecFields(const {
+      'Generacja WiFi': 'WiFi 6',
+      'Pasma i prędkości': '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s',
+    }, pdfFields);
+    expect(merged.fields['Zasilanie'], contains('12 V'));
+    expect(merged.sources['Zasilanie'], 'PDF producenta');
+    expect(merged.sources['Generacja WiFi'], 'strona producenta');
+  });
+
+  test('online: zasilanie uzupelnione z PDF producenta do tabeli', () async {
+    final content =
+        'BT (ASUS RT-AX58U Datasheet) Tj '
+        '(Power Supply: 12V/2A) Tj '
+        '(Dimensions 224 x 160 x 56 mm) Tj ET';
+    final compressed = ZLibEncoder().convert(utf8.encode(content));
+    final pdf = <int>[
+      ...utf8.encode('%PDF-1.4\nstream\n'),
+      ...compressed,
+      ...utf8.encode('\nendstream\n%%EOF'),
+    ];
+    final result = await fetchOnlineSpec(
+      manufacturer: 'ASUS',
+      model: 'RT-AX58U',
+      fetcher: (uri) async {
+        if (uri.host.contains('google')) {
+          return '<a href="/url?q=https%3A%2F%2Fwww.asus.com%2Fpl%2Fnetworking%2Frt-ax58u%2Ftechspec%2F&sa=U">asus</a>';
+        }
+        if (uri.host.contains('asus.com')) {
+          return '<html><head><title>RT-AX58U | ASUS</title></head><body>'
+              'Wi-Fi 6 2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s '
+              '<a href="/pl/support/rt-ax58u-datasheet.pdf">Datasheet PDF</a>'
+              '</body></html>';
+        }
+        return null;
+      },
+      bytesFetcher: (uri) async =>
+          uri.toString().contains('datasheet.pdf') ? pdf : null,
+    );
+    expect(result.spec?.fields['Zasilanie'], contains('12 V'));
+    expect(result.spec?.pdfUrl, contains('rt-ax58u-datasheet.pdf'));
+    expect(result.spec?.fieldSources['Zasilanie'], 'PDF producenta');
+    expect(result.diagnostic, contains('Wybrany PDF producenta'));
+    expect(result.diagnostic, contains('Pola uzupełnione z PDF'));
+    final entry = hardwareSpecFromOnlineSpec(result.spec!);
+    expect(entry?.power, contains('12 V'));
+    expect(entry?.pdfUrl, contains('datasheet.pdf'));
+    expect(entry?.sourceNote, contains('PDF producenta'));
   });
 }

@@ -156,6 +156,8 @@ class OnlineSpec {
     this.fields = const {},
     this.links = const [],
     this.searchDiagnostic = '',
+    this.pdfUrl = '',
+    this.fieldSources = const {},
   });
 
   final String manufacturer;
@@ -174,6 +176,13 @@ class OnlineSpec {
   /// producenta albo powód odrzucenia. Kopiowalna z ekranu Sprzęt.
   final String searchDiagnostic;
 
+  /// PDF producenta (datasheet/instrukcja), z którego uzupełniono pola.
+  /// Pusty, gdy PDF nie znaleziono albo nie dał pól. Tylko domena producenta.
+  final String pdfUrl;
+
+  /// Źródło per pole: 'strona producenta' albo 'PDF producenta'.
+  final Map<String, String> fieldSources;
+
   bool get hasFields => fields.isNotEmpty;
 
   Map<String, dynamic> toJson() => {
@@ -185,6 +194,8 @@ class OnlineSpec {
     'fields': fields,
     'links': links,
     'searchDiagnostic': searchDiagnostic,
+    'pdfUrl': pdfUrl,
+    'fieldSources': fieldSources,
   };
 
   factory OnlineSpec.fromJson(Map<String, dynamic> j) => OnlineSpec(
@@ -200,6 +211,10 @@ class OnlineSpec {
         .map((e) => e.toString())
         .toList(),
     searchDiagnostic: j['searchDiagnostic'] as String? ?? '',
+    pdfUrl: j['pdfUrl'] as String? ?? '',
+    fieldSources: (j['fieldSources'] as Map<String, dynamic>? ?? const {}).map(
+      (k, v) => MapEntry(k, v.toString()),
+    ),
   );
 }
 
@@ -224,12 +239,15 @@ class OnlineSpecResult {
 /// Pobieranie tekstu strony; wstrzykiwane w testach ścieżki błędu.
 typedef OnlineTextFetcher = Future<String?> Function(Uri uri);
 
+/// Pobieranie bajtów PDF producenta; wstrzykiwane w testach.
+typedef OnlineBytesFetcher = Future<List<int>?> Function(Uri uri);
+
 String onlineSpecCacheKey(String manufacturer, String model) {
   final norm = '$manufacturer $model'.toLowerCase().replaceAll(
     RegExp(r'[^a-z0-9]'),
     '',
   );
-  return 'onlineSpecV3:$norm';
+  return 'onlineSpecV4:$norm';
 }
 
 bool isManufacturerUrl(
@@ -380,6 +398,21 @@ Map<String, String> validateSpecFields(
         ok = RegExp(r'\d+\s*(V|A|W)\b', caseSensitive: false).hasMatch(value);
       case 'Wymiary':
         ok = RegExp(r'\d+\s*[×x]\s*\d+', caseSensitive: false).hasMatch(value);
+      case 'Anteny':
+        ok = RegExp(
+          r'(antena|antenna|dBi|wewnętrzn|zewnętrzn|internal|external)',
+          caseSensitive: false,
+        ).hasMatch(value);
+      case 'Waga':
+        ok = RegExp(
+          r'\d+(?:[.,]\d+)?\s*(kg|g)\b',
+          caseSensitive: false,
+        ).hasMatch(value);
+      case 'Temperatura pracy':
+        ok = RegExp(
+          r'-?\d+\s*(°C|℃|C\b)',
+          caseSensitive: false,
+        ).hasMatch(value);
       case 'Oprogramowanie':
         ok =
             !RegExp(
@@ -415,21 +448,31 @@ OnlineSpec? validatedOnlineSpec(OnlineSpec spec) {
               manufacturer: spec.manufacturer,
               model: spec.model,
             ) &&
-            !isGenericManufacturerPage(l),
+            (!isGenericManufacturerPage(l) || l.toLowerCase().contains('.pdf')),
       )
       .toList();
+  final pdfUrl =
+      spec.pdfUrl.isNotEmpty &&
+          isManufacturerUrl(
+            spec.pdfUrl,
+            manufacturer: spec.manufacturer,
+            model: spec.model,
+          )
+      ? spec.pdfUrl
+      : '';
   if (spec.hasFields &&
       (!isManufacturerUrl(
             spec.sourceUrl,
             manufacturer: spec.manufacturer,
             model: spec.model,
           ) ||
-          !pageMatchesModel(
-            url: spec.sourceUrl,
-            title: spec.sourceName,
-            manufacturer: spec.manufacturer,
-            model: spec.model,
-          ))) {
+          (!pageMatchesModel(
+                url: spec.sourceUrl,
+                title: spec.sourceName,
+                manufacturer: spec.manufacturer,
+                model: spec.model,
+              ) &&
+              pdfUrl.isEmpty))) {
     return links.isEmpty
         ? null
         : OnlineSpec(
@@ -440,6 +483,8 @@ OnlineSpec? validatedOnlineSpec(OnlineSpec spec) {
             fetchedAt: spec.fetchedAt,
             links: links,
             searchDiagnostic: spec.searchDiagnostic,
+            pdfUrl: pdfUrl,
+            fieldSources: spec.fieldSources,
           );
   }
   final fields = validateSpecFields(
@@ -459,6 +504,11 @@ OnlineSpec? validatedOnlineSpec(OnlineSpec spec) {
     fields: fields,
     links: links,
     searchDiagnostic: spec.searchDiagnostic,
+    pdfUrl: pdfUrl,
+    fieldSources: {
+      for (final e in spec.fieldSources.entries)
+        if (fields.containsKey(e.key)) e.key: e.value,
+    },
   );
 }
 
@@ -590,30 +640,336 @@ String? _firstLine(String text, List<RegExp> patterns, {int maxLen = 160}) {
   return null;
 }
 
-/// Parsuje stronę specyfikacji producenta do czytelnych pól.
-/// Zwraca tylko pola faktycznie znalezione na stronie.
-Map<String, String> parseSpecPage(
+/// Wyciąga napięcie/zasilanie z tekstu producenta w różnych zapisach:
+/// „12V/1.5A”, „12 V ⎓ 1,5 A”, „Power Supply: 100-240V~50/60Hz”,
+/// „zasilacz 12V/2A”, „DC 5V/2A”, pobór mocy w W. Zwraca znormalizowaną
+/// wartość albo null — bez zgadywania.
+String? extractPower(String text) {
+  final flat = text.replaceAll(RegExp(r'\s+'), ' ');
+  String norm(String v) => v
+      .replaceAll('⎓', ' ')
+      .replaceAll('/', ' / ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAllMapped(
+        RegExp(r'(\d+(?:[.,]\d+)?)\s*V\b', caseSensitive: false),
+        (m) => '${m.group(1)} V',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+(?:[.,]\d+)?)\s*A\b'),
+        (m) => '${m.group(1)} A',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+(?:[.,]\d+)?)\s*W\b'),
+        (m) => '${m.group(1)} W',
+      )
+      .trim();
+  final dc = RegExp(
+    r'(?:zasilacz|power supply|power adapter|adapter|input|wejście|zasilanie|DC|⎓)?'
+    r'\s*:?\s*(\d+(?:[.,]\d+)?\s*V\s*(?:⎓|DC|/|,|=|-|–)?\s*\d+(?:[.,]\d+)?\s*A)\b',
+    caseSensitive: false,
+  ).firstMatch(flat);
+  final ac = RegExp(
+    r'(\d{2,3}\s*[-–~]\s*\d{2,3}\s*V\s*(?:~|AC)?\s*(?:,|;)?\s*\d{2}\s*/\s*\d{2}\s*Hz)',
+    caseSensitive: false,
+  ).firstMatch(flat);
+  final consumption = RegExp(
+    r'(?:pobór mocy|power consumption|maksymalny pobór|max(?:imum)? power)'
+    r'[^0-9]{0,30}(\d+(?:[.,]\d+)?\s*W)\b',
+    caseSensitive: false,
+  ).firstMatch(flat);
+  final parts = <String>[
+    if (dc != null) norm(dc.group(1)!),
+    if (ac != null && dc == null) norm(ac.group(1)!),
+    if (consumption != null) 'pobór mocy ${norm(consumption.group(1)!)}',
+  ];
+  if (parts.isNotEmpty) return parts.join(', ');
+  final labelled = RegExp(
+    r'(?:zasilanie|power supply|power input|input voltage|napięcie zasilania)'
+    r'[^0-9]{0,40}(\d+(?:[.,]\d+)?\s*V)\b',
+    caseSensitive: false,
+  ).firstMatch(flat);
+  if (labelled != null) return norm(labelled.group(1)!);
+  return null;
+}
+
+/// Linki do PDF producenta ze strony produktu: datasheet, dane
+/// techniczne, specyfikacja, instrukcja. Wyłącznie domena producenta
+/// tego modelu; PDF innego modelu i źródła pośrednie są odrzucane.
+List<String> extractManufacturerPdfLinks(
   String html, {
+  required String baseUrl,
   String manufacturer = '',
   String model = '',
-  String sourceUrl = '',
 }) {
-  if (sourceUrl.isNotEmpty &&
-      !isManufacturerUrl(sourceUrl, manufacturer: manufacturer, model: model)) {
-    return const {};
+  final base = Uri.tryParse(baseUrl);
+  final found = <String, int>{};
+  final hrefRe = RegExp(
+    r'''href\s*=\s*["']([^"']+)["']''',
+    caseSensitive: false,
+  );
+  for (final m in hrefRe.allMatches(html)) {
+    var href = m.group(1)!.replaceAll('&amp;', '&').trim();
+    if (href.isEmpty || href.startsWith('#') || href.startsWith('mailto:')) {
+      continue;
+    }
+    final uri = base == null ? Uri.tryParse(href) : base.resolve(href);
+    if (uri == null) continue;
+    final url = uri.toString();
+    final lower = url.toLowerCase();
+    if (!lower.contains('.pdf')) continue;
+    if (!isManufacturerUrl(url, manufacturer: manufacturer, model: model)) {
+      continue;
+    }
+    final start = m.start > 120 ? m.start - 120 : 0;
+    final end = m.end + 160 < html.length ? m.end + 160 : html.length;
+    final around = _stripHtml(html.substring(start, end)).toLowerCase();
+    var score = 0;
+    if (RegExp(r'datasheet|data-sheet|dane techniczne|specyfikac|specification')
+        .hasMatch('$lower $around')) {
+      score += 60;
+    }
+    if (RegExp(r'manual|instrukcj|user guide|quick installation|qig|przewodnik')
+        .hasMatch('$lower $around')) {
+      score += 40;
+    }
+    if (RegExp(r'firmware|release.?notes|changelog|gpl|license|warranty|certif')
+        .hasMatch(lower)) {
+      score -= 80;
+    }
+    if (model.isNotEmpty && _normModel(url).contains(_normModel(model))) {
+      score += 50;
+    } else if (model.isNotEmpty &&
+        !pageMatchesModel(
+          url: url,
+          title: around,
+          manufacturer: manufacturer,
+          model: model,
+        )) {
+      score -= 10;
+    }
+    found[url] = score;
   }
-  // Strona musi dotyczyć dokładnie tego modelu; ogólna strona
-  // producenta z menu innych produktów nie daje specyfikacji.
-  if (model.isNotEmpty &&
-      !pageMatchesModel(
-        url: sourceUrl,
-        title: pageTitle(html),
-        manufacturer: manufacturer,
-        model: model,
-      )) {
-    return const {};
+  final list = found.keys.toList()
+    ..sort((a, b) => (found[b] ?? 0).compareTo(found[a] ?? 0));
+  return list.where((u) => (found[u] ?? 0) > -50).toList();
+}
+
+/// Czy PDF dotyczy dokładnie tego modelu: model w adresie albo w tekście
+/// dokumentu. PDF innego modelu jest odrzucany.
+bool pdfMatchesModel({
+  required String url,
+  required String text,
+  required String manufacturer,
+  required String model,
+}) {
+  if (!isManufacturerUrl(url, manufacturer: manufacturer, model: model)) {
+    return false;
   }
-  final text = _stripHtml(html);
+  if (pageMatchesModel(
+    url: url,
+    title: '',
+    manufacturer: manufacturer,
+    model: model,
+  )) {
+    return true;
+  }
+  final modelNorm = _normModel(model);
+  if (modelNorm.length < 3) return false;
+  final textNorm = _normModel(text);
+  if (textNorm.contains(modelNorm)) return true;
+  final brandNorm = _normModel(manufacturer);
+  final tokens = model
+      .toLowerCase()
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((t) => t.isNotEmpty && _normModel(t) != brandNorm)
+      .where((t) => t.length >= 3 || RegExp(r'[0-9]').hasMatch(t))
+      .toList();
+  return tokens.isNotEmpty &&
+      tokens.every((t) => textNorm.contains(_normModel(t)));
+}
+
+String _decodePdfLiteral(String raw) {
+  final out = StringBuffer();
+  for (var i = 0; i < raw.length; i++) {
+    final c = raw[i];
+    if (c == r'\' && i + 1 < raw.length) {
+      final n = raw[++i];
+      switch (n) {
+        case 'n':
+        case 'r':
+          out.write('\n');
+        case '(':
+        case ')':
+        case r'\':
+          out.write(n);
+        default:
+          if (RegExp(r'[0-7]').hasMatch(n)) {
+            var oct = n;
+            while (oct.length < 3 &&
+                i + 1 < raw.length &&
+                RegExp(r'[0-7]').hasMatch(raw[i + 1])) {
+              oct += raw[++i];
+            }
+            out.writeCharCode(int.parse(oct, radix: 8));
+          } else {
+            out.write(n);
+          }
+      }
+    } else {
+      out.write(c);
+    }
+  }
+  return out.toString();
+}
+
+String _decodePdfHex(String hex) {
+  final clean = hex.replaceAll(RegExp(r'\s+'), '');
+  final bytes = <int>[];
+  for (var i = 0; i + 1 < clean.length; i += 2) {
+    final v = int.tryParse(clean.substring(i, i + 2), radix: 16);
+    if (v != null) bytes.add(v);
+  }
+  if (bytes.length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+    final units = <int>[];
+    for (var i = 2; i + 1 < bytes.length; i += 2) {
+      units.add((bytes[i] << 8) | bytes[i + 1]);
+    }
+    return String.fromCharCodes(units);
+  }
+  if (bytes.length >= 4 && bytes[0] == 0 && bytes[2] == 0) {
+    final units = <int>[];
+    for (var i = 0; i + 1 < bytes.length; i += 2) {
+      units.add((bytes[i] << 8) | bytes[i + 1]);
+    }
+    return String.fromCharCodes(units);
+  }
+  return latin1.decode(bytes, allowInvalid: true);
+}
+
+/// Wyciąga tekst z PDF na telefonie, bez zewnętrznej biblioteki:
+/// strumienie FlateDecode są rozpakowywane zlib, a napisy Tj/TJ
+/// (literalne i hex) łączone w linie. PDF skanowany jako obraz albo
+/// z niestandardowym kodowaniem fontu może nie dać tekstu — wtedy
+/// zwracamy pusty tekst i aplikacja pisze to w diagnostyce, bez zgadywania.
+String extractPdfText(List<int> bytes) {
+  if (bytes.length < 5 ||
+      latin1.decode(bytes.take(5).toList(), allowInvalid: true) != '%PDF-') {
+    return '';
+  }
+  final raw = latin1.decode(bytes, allowInvalid: true);
+  final chunks = <String>[];
+  final streamRe = RegExp(r'stream\r?\n', caseSensitive: false);
+  var searchFrom = 0;
+  while (true) {
+    final m = streamRe.firstMatch(raw.substring(searchFrom));
+    if (m == null) break;
+    final start = searchFrom + m.end;
+    final end = raw.indexOf('endstream', start);
+    if (end < 0) break;
+    var data = bytes.sublist(start, end);
+    while (data.isNotEmpty && (data.last == 10 || data.last == 13)) {
+      data = data.sublist(0, data.length - 1);
+    }
+    String content;
+    try {
+      content = latin1.decode(ZLibDecoder().convert(data), allowInvalid: true);
+    } catch (_) {
+      content = latin1.decode(data, allowInvalid: true);
+    }
+    searchFrom = end + 9;
+    if (!content.contains('Tj') && !content.contains('TJ')) continue;
+    final line = StringBuffer();
+    final tokenRe = RegExp(
+      r'\((?:\\.|[^\\()])*\)\s*Tj|<([0-9A-Fa-f\s]+)>\s*Tj|\[(.*?)\]\s*TJ|T\*|(?:^|\s)Td\b|(?:^|\s)TD\b',
+      dotAll: true,
+    );
+    for (final t in tokenRe.allMatches(content)) {
+      final whole = t.group(0)!;
+      if (whole.contains('T*') ||
+          whole.trim().endsWith('Td') ||
+          whole.trim().endsWith('TD')) {
+        line.write('\n');
+        continue;
+      }
+      if (t.group(1) != null) {
+        line.write(_decodePdfHex(t.group(1)!));
+        line.write(' ');
+        continue;
+      }
+      if (t.group(2) != null) {
+        final inner = t.group(2)!;
+        for (final part in RegExp(
+          r'\((?:\\.|[^\\()])*\)|<([0-9A-Fa-f\s]+)>|(-?\d+(?:\.\d+)?)',
+        ).allMatches(inner)) {
+          final p = part.group(0)!;
+          if (p.startsWith('(')) {
+            line.write(_decodePdfLiteral(p.substring(1, p.length - 1)));
+          } else if (p.startsWith('<')) {
+            line.write(_decodePdfHex(part.group(1)!));
+          } else {
+            final shift = double.tryParse(p) ?? 0;
+            if (shift < -120) line.write(' ');
+          }
+        }
+        line.write('\n');
+        continue;
+      }
+      final lit = RegExp(r'\(((?:\\.|[^\\()])*)\)').firstMatch(whole);
+      if (lit != null) {
+        line.write(_decodePdfLiteral(lit.group(1)!));
+        line.write('\n');
+      }
+    }
+    final text = line.toString().trim();
+    if (text.length >= 20) chunks.add(text);
+    if (chunks.join('\n').length > 400000) break;
+  }
+  return chunks.join('\n');
+}
+
+/// Łączy pola ze strony produktu i PDF producenta. PDF ma pierwszeństwo
+/// dla zasilania, portów, wymiarów, anten, wagi i temperatury, gdy strona
+/// pola nie ma albo jest mniej dokładna; pozostałe pola ze strony, a PDF
+/// uzupełnia braki. Zwraca pola i źródło per pole.
+({Map<String, String> fields, Map<String, String> sources}) mergeSpecFields(
+  Map<String, String> pageFields,
+  Map<String, String> pdfFields,
+) {
+  const pdfFirst = {
+    'Zasilanie',
+    'Porty',
+    'Porty LAN',
+    'Porty WAN',
+    'Wymiary',
+    'Anteny',
+    'Waga',
+    'Temperatura pracy',
+    'PoE',
+  };
+  final fields = <String, String>{};
+  final sources = <String, String>{};
+  final keys = {...pageFields.keys, ...pdfFields.keys};
+  for (final key in keys) {
+    final page = pageFields[key];
+    final pdf = pdfFields[key];
+    if (pdf != null && (page == null || pdfFirst.contains(key))) {
+      fields[key] = pdf;
+      sources[key] = 'PDF producenta';
+    } else if (page != null) {
+      fields[key] = page;
+      sources[key] = 'strona producenta';
+    }
+  }
+  return (fields: fields, sources: sources);
+}
+
+/// Parsuje tekst specyfikacji producenta (strona albo PDF) do pól.
+/// Zwraca tylko pola faktycznie znalezione w tekście.
+Map<String, String> parseSpecText(
+  String text, {
+  String manufacturer = '',
+  String model = '',
+}) {
   final fields = <String, String>{};
 
   final gen = RegExp(
@@ -672,7 +1028,12 @@ Map<String, String> parseSpecPage(
     if (portLines.length >= 6) break;
   }
   if (portLines.isNotEmpty) {
-    final joined = portLines.join(', ');
+    final joined = portLines
+        .join(', ')
+        .replaceAllMapped(
+          RegExp(r'\s+(\d+\s*[×x]\s*(?:Gigabit\s*)?(?:LAN|WAN)\b)'),
+          (m) => ', ${m.group(1)}',
+        );
     fields['Porty'] = joined.length > 220 ? joined.substring(0, 220) : joined;
     final split = splitPorts(joined);
     if (split.lan != 'nie podano') fields['Porty LAN'] = split.lan;
@@ -684,13 +1045,33 @@ Map<String, String> parseSpecPage(
   ]);
   if (poe != null) fields['PoE'] = poe;
 
-  final power = _firstLine(text, [
+  final power = extractPower(text);
+  if (power != null) fields['Zasilanie'] = power;
+
+  final antennas = _firstLine(text, [
     RegExp(
-      r'(zasilanie|power supply|pobór mocy|power consumption)',
+      r'(antena|antenna).*(dBi|wewnętrzn|zewnętrzn|internal|external|\d)',
+      caseSensitive: false,
+    ),
+    RegExp(r'\d+\s*[×x]?\s*(antena|antenna)', caseSensitive: false),
+  ]);
+  if (antennas != null) fields['Anteny'] = antennas;
+
+  final weight = _firstLine(text, [
+    RegExp(
+      r'(waga|weight|masa).*\d+(?:[.,]\d+)?\s*(kg|g)\b',
       caseSensitive: false,
     ),
   ]);
-  if (power != null) fields['Zasilanie'] = power;
+  if (weight != null) fields['Waga'] = weight;
+
+  final temperature = _firstLine(text, [
+    RegExp(
+      r'(temperatura pracy|operating temperature|working temperature).*-?\d+\s*(°C|℃)',
+      caseSensitive: false,
+    ),
+  ]);
+  if (temperature != null) fields['Temperatura pracy'] = temperature;
 
   final dims = _firstLine(text, [
     RegExp(r'(wymiary|dimensions).*\d', caseSensitive: false),
@@ -723,6 +1104,34 @@ Map<String, String> parseSpecPage(
   if (panel != null) fields['Domyślny adres panelu'] = panel;
 
   return validateSpecFields(fields, manufacturer: manufacturer, model: model);
+}
+
+/// Parsuje stronę specyfikacji producenta do czytelnych pól.
+/// Zwraca tylko pola faktycznie znalezione na stronie.
+Map<String, String> parseSpecPage(
+  String html, {
+  String manufacturer = '',
+  String model = '',
+  String sourceUrl = '',
+}) {
+  if (sourceUrl.isNotEmpty &&
+      !isManufacturerUrl(sourceUrl, manufacturer: manufacturer, model: model)) {
+    return const {};
+  }
+  if (model.isNotEmpty &&
+      !pageMatchesModel(
+        url: sourceUrl,
+        title: pageTitle(html),
+        manufacturer: manufacturer,
+        model: model,
+      )) {
+    return const {};
+  }
+  return parseSpecText(
+    _stripHtml(html),
+    manufacturer: manufacturer,
+    model: model,
+  );
 }
 
 String pageTitle(String html) {
@@ -759,6 +1168,30 @@ Future<String?> _fetchText(HttpClient client, Uri uri) async {
   }
 }
 
+Future<List<int>?> _fetchBytes(HttpClient client, Uri uri) async {
+  try {
+    final request = await client
+        .getUrl(uri)
+        .timeout(const Duration(seconds: 12));
+    request.headers.set(
+      HttpHeaders.userAgentHeader,
+      'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/120 Mobile Safari/537.36',
+    );
+    request.headers.set(HttpHeaders.acceptLanguageHeader, 'pl,en;q=0.8');
+    final response = await request.close().timeout(const Duration(seconds: 15));
+    if (response.statusCode < 200 || response.statusCode >= 400) return null;
+    final bytes = <int>[];
+    await for (final chunk in response.timeout(const Duration(seconds: 20))) {
+      bytes.addAll(chunk);
+      if (bytes.length > 20 * 1024 * 1024) break;
+    }
+    return bytes;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Czy odpowiedź wyszukiwarki to blokada/consent, a nie wyniki.
 /// Google potrafi zwrócić captcha albo stronę zgody dla zapytania
 /// automatycznego; wtedy przechodzimy do wyszukiwarki zapasowej.
@@ -784,10 +1217,13 @@ Future<OnlineSpecResult> fetchOnlineSpec({
   required String model,
   void Function(String stage)? onStage,
   OnlineTextFetcher? fetcher,
+  OnlineBytesFetcher? bytesFetcher,
 }) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   Future<String?> fetch(Uri uri) =>
       fetcher != null ? fetcher(uri) : _fetchText(client, uri);
+  Future<List<int>?> fetchBytes(Uri uri) =>
+      bytesFetcher != null ? bytesFetcher(uri) : _fetchBytes(client, uri);
   final diagnostic = <String>[];
   String diag() => diagnostic.join('\n');
   // „Deco M4 (M4R 1.0)” i „Archer C7 v5” szukamy jako Deco M4 / Archer C7:
@@ -930,6 +1366,7 @@ Future<OnlineSpecResult> fetchOnlineSpec({
     final candidates = links
         .where(
           (l) =>
+              !l.toLowerCase().contains('.pdf') &&
               isManufacturerUrl(l, manufacturer: manufacturer, model: model) &&
               !isGenericManufacturerPage(l) &&
               pageMatchesModel(
@@ -941,36 +1378,21 @@ Future<OnlineSpecResult> fetchOnlineSpec({
         )
         .take(4)
         .toList();
-    final rejected = links.where((l) => !candidates.contains(l)).toList();
+    final rejected = links
+        .where(
+          (l) => !candidates.contains(l) && !l.toLowerCase().contains('.pdf'),
+        )
+        .toList();
     for (final l in rejected.take(6)) {
       diagnostic.add(
         'Odrzucono stronę producenta nie dla dokładnie tego modelu '
         'albo ogólną: $l',
       );
     }
-    if (candidates.isEmpty) {
-      diagnostic.add(
-        'Wybrana strona producenta: brak dla dokładnie tego modelu',
-      );
-      return OnlineSpecResult(
-        spec: OnlineSpec(
-          manufacturer: manufacturer,
-          model: searchModel,
-          sourceUrl: supportUrl,
-          sourceName: Uri.parse(supportUrl).host,
-          fetchedAt: DateTime.now().toIso8601String().substring(0, 10),
-          links: [supportUrl],
-          searchDiagnostic: diag(),
-        ),
-        message:
-            'Nie znaleziono specyfikacji na stronie producenta dla dokładnie '
-            'modelu „$name”. Nie zamieniam go na podobny model i nie pokazuję '
-            'linków pośrednich. Poniżej tylko oficjalna strona producenta.',
-        links: [supportUrl],
-        diagnostic: diag(),
-      );
-    }
-
+    final pdfCandidates = <String>[
+      for (final l in links)
+        if (l.toLowerCase().contains('.pdf')) l,
+    ];
     OnlineSpec? best;
     var anyPageAnswered = false;
     final exactLinks = <String>[];
@@ -982,7 +1404,6 @@ Future<OnlineSpecResult> fetchOnlineSpec({
         continue;
       }
       anyPageAnswered = true;
-      // Tytuł strony też musi dotyczyć dokładnie tego modelu.
       if (!pageMatchesModel(
         url: link,
         title: pageTitle(html),
@@ -997,6 +1418,14 @@ Future<OnlineSpecResult> fetchOnlineSpec({
       }
       exactLinks.add(link);
       diagnostic.add('Wybrana strona producenta: $link');
+      for (final pdf in extractManufacturerPdfLinks(
+        html,
+        baseUrl: link,
+        manufacturer: manufacturer,
+        model: searchModel,
+      )) {
+        if (!pdfCandidates.contains(pdf)) pdfCandidates.add(pdf);
+      }
       final fields = parseSpecPage(
         html,
         manufacturer: manufacturer,
@@ -1013,21 +1442,154 @@ Future<OnlineSpecResult> fetchOnlineSpec({
         fields: fields,
         links: exactLinks,
         searchDiagnostic: diag(),
+        fieldSources: {for (final k in fields.keys) k: 'strona producenta'},
       );
-      if (fields.length >= 2) {
-        return OnlineSpecResult(
-          spec: spec,
-          message: 'Pobrano specyfikację ze strony producenta.',
-          links: exactLinks,
-          diagnostic: diag(),
-        );
-      }
-      if (best == null || (best.fields.isEmpty && fields.isNotEmpty)) {
+      if (best == null || fields.length > best.fields.length) {
         best = spec;
       }
+      if (fields.length >= 4) break;
+    }
+
+    // PDF producenta: datasheet/instrukcja ma zasilanie, wymiary i porty,
+    // których strona produktu często nie podaje. Szukamy go zawsze, gdy
+    // brakuje ważnych pól albo strona nie dała specyfikacji.
+    const important = [
+      'Zasilanie',
+      'Porty LAN',
+      'Porty WAN',
+      'Wymiary',
+      'Generacja WiFi',
+      'Pasma i prędkości',
+    ];
+    final missingImportant = important
+        .where((k) => !(best?.fields.containsKey(k) ?? false))
+        .toList();
+    if (pdfCandidates.isEmpty && missingImportant.isNotEmpty) {
+      final pdfQuery =
+          'site:${domains.first} "$name" filetype:pdf datasheet manual';
+      diagnostic.add('Zapytanie PDF: $pdfQuery');
+      for (final (engineName, buildUrl) in engines) {
+        final html = await fetch(buildUrl(pdfQuery));
+        if (html == null || html.isEmpty || searchEngineBlocked(html)) {
+          diagnostic.add('$engineName PDF: brak wyników albo blokada');
+          continue;
+        }
+        final found = extractSearchLinks(
+          html,
+          model: searchModel,
+          manufacturer: manufacturer,
+        ).where((l) => l.toLowerCase().contains('.pdf')).toList();
+        diagnostic.add(
+          '$engineName PDF: PDF producenta w wynikach: ${found.length}',
+        );
+        for (final l in found) {
+          if (!pdfCandidates.contains(l)) pdfCandidates.add(l);
+        }
+        if (pdfCandidates.isNotEmpty) break;
+      }
+    }
+    if (missingImportant.isNotEmpty || best == null) {
+      if (pdfCandidates.isEmpty) {
+        diagnostic.add(
+          'PDF producenta: nie znaleziono datasheetu/instrukcji '
+          'dla dokładnie tego modelu na domenie producenta',
+        );
+      }
+      for (final pdfUrl in pdfCandidates.take(3)) {
+        onStage?.call('Pobieram PDF producenta (datasheet/instrukcja)…');
+        final bytes = await fetchBytes(Uri.parse(pdfUrl));
+        if (bytes == null || bytes.isEmpty) {
+          diagnostic.add('PDF producenta nie odpowiada: $pdfUrl');
+          continue;
+        }
+        final text = extractPdfText(bytes);
+        if (text.trim().length < 40) {
+          diagnostic.add(
+            'PDF producenta bez tekstu do odczytu na telefonie '
+            '(skan/obraz albo kodowanie fontu): $pdfUrl',
+          );
+          continue;
+        }
+        if (!pdfMatchesModel(
+          url: pdfUrl,
+          text: text,
+          manufacturer: manufacturer,
+          model: searchModel,
+        )) {
+          diagnostic.add(
+            'Odrzucono PDF producenta, nie dotyczy dokładnie modelu '
+            '„$searchModel”: $pdfUrl',
+          );
+          continue;
+        }
+        final pdfFields = parseSpecText(
+          text,
+          manufacturer: manufacturer,
+          model: searchModel,
+        );
+        if (pdfFields.isEmpty) {
+          diagnostic.add(
+            'PDF producenta bez pól specyfikacji do odczytu: $pdfUrl',
+          );
+          continue;
+        }
+        final merged = mergeSpecFields(best?.fields ?? const {}, pdfFields);
+        final fromPdf = merged.sources.entries
+            .where((e) => e.value == 'PDF producenta')
+            .map((e) => e.key)
+            .toList();
+        diagnostic.add('Wybrany PDF producenta: $pdfUrl');
+        diagnostic.add(
+          'Pola uzupełnione z PDF producenta: '
+          '${fromPdf.isEmpty ? 'brak nowych' : fromPdf.join(', ')}',
+        );
+        final allLinks = <String>{
+          ...exactLinks,
+          pdfUrl,
+          if (best != null) best.sourceUrl,
+        }.toList();
+        best = OnlineSpec(
+          manufacturer: manufacturer,
+          model: searchModel,
+          sourceUrl: best?.sourceUrl ?? pdfUrl,
+          sourceName: best?.sourceName ?? 'PDF producenta',
+          fetchedAt: DateTime.now().toIso8601String().substring(0, 10),
+          fields: merged.fields,
+          links: allLinks,
+          searchDiagnostic: diag(),
+          pdfUrl: pdfUrl,
+          fieldSources: merged.sources,
+        );
+        break;
+      }
+    }
+
+    if (best != null && best.fields.isNotEmpty) {
+      final spec = OnlineSpec(
+        manufacturer: best.manufacturer,
+        model: best.model,
+        sourceUrl: best.sourceUrl,
+        sourceName: best.sourceName,
+        fetchedAt: best.fetchedAt,
+        fields: best.fields,
+        links: best.links,
+        searchDiagnostic: diag(),
+        pdfUrl: best.pdfUrl,
+        fieldSources: best.fieldSources,
+      );
+      return OnlineSpecResult(
+        spec: spec,
+        message: spec.pdfUrl.isNotEmpty
+            ? 'Pobrano specyfikację ze strony i PDF producenta.'
+            : 'Pobrano specyfikację ze strony producenta.',
+        links: spec.links,
+        diagnostic: diag(),
+      );
     }
     if (best == null) {
-      diagnostic.add('Wybrana strona producenta: brak po walidacji tytułu');
+      diagnostic.add(
+        'Wybrana strona producenta: brak dla dokładnie tego modelu',
+      );
       return OnlineSpecResult(
         spec: OnlineSpec(
           manufacturer: manufacturer,
@@ -1039,22 +1601,37 @@ Future<OnlineSpecResult> fetchOnlineSpec({
           searchDiagnostic: diag(),
         ),
         message: anyPageAnswered
-            ? 'Nie znaleziono specyfikacji na stronie producenta dla dokładnie '
-                  'modelu „$name” (znalezione strony dotyczyły innego modelu '
-                  'albo były ogólne). Nie pokazuję linków pośrednich.'
-            : 'Strony producenta nie odpowiadają. Sprawdź internet i spróbuj '
-                  'ponownie; poniżej tylko oficjalna strona producenta.',
+            ? 'Nie znaleziono specyfikacji u producenta dla dokładnie '
+                  'modelu „$name” (strona ani PDF datasheet/instrukcja). '
+                  'Nie zamieniam go na podobny model i nie pokazuję '
+                  'linków pośrednich. Poniżej tylko oficjalna strona producenta.'
+            : 'Nie znaleziono specyfikacji na stronie producenta dla dokładnie '
+                  'modelu „$name”. Nie zamieniam go na podobny model i nie '
+                  'pokazuję linków pośrednich. Poniżej tylko oficjalna '
+                  'strona producenta.',
         links: [supportUrl],
         diagnostic: diag(),
       );
     }
+    final spec = OnlineSpec(
+      manufacturer: best.manufacturer,
+      model: best.model,
+      sourceUrl: best.sourceUrl,
+      sourceName: best.sourceName,
+      fetchedAt: best.fetchedAt,
+      fields: best.fields,
+      links: best.links,
+      searchDiagnostic: diag(),
+      pdfUrl: best.pdfUrl,
+      fieldSources: best.fieldSources,
+    );
     return OnlineSpecResult(
-      spec: best,
+      spec: spec,
       message:
-          'Nie znaleziono specyfikacji na stronie producenta dla „$name” w formie '
-          'do automatycznego odczytu (walidacja odrzuca ogólne strony i pola '
-          'o złym formacie). Otwórz stronę producenta dla tego modelu poniżej.',
-      links: exactLinks,
+          'Nie znaleziono specyfikacji u producenta dla „$name” w formie '
+          'do automatycznego odczytu (strona ani PDF). Otwórz stronę '
+          'producenta dla tego modelu poniżej.',
+      links: spec.links,
       diagnostic: diag(),
     );
   } catch (e) {
@@ -1114,11 +1691,17 @@ HardwareSpec? hardwareSpecFromOnlineSpec(
     poe: fields['PoE'] ?? fallback?.poe,
     power: fields['Zasilanie'] ?? fallback?.power,
     dimensions: fields['Wymiary'] ?? fallback?.dimensions,
+    antennas: fields['Anteny'] ?? fallback?.antennas,
+    weight: fields['Waga'] ?? fallback?.weight,
+    operatingTemperature:
+        fields['Temperatura pracy'] ?? fallback?.operatingTemperature,
+    pdfUrl: spec.pdfUrl.isNotEmpty ? spec.pdfUrl : fallback?.pdfUrl,
     firmware: fields['Oprogramowanie'] ?? fallback?.firmware,
     userAdded: true,
     addedAt: date,
-    sourceNote:
-        'dodane przez montera, specyfikacja ze strony producenta, $date',
+    sourceNote: spec.pdfUrl.isNotEmpty
+        ? 'dodane przez montera, specyfikacja ze strony i PDF producenta, $date'
+        : 'dodane przez montera, specyfikacja ze strony producenta, $date',
     defaultPanel: field('Domyślny adres panelu', fallback?.defaultPanel),
     manufacturerUrl: spec.sourceUrl,
   );
