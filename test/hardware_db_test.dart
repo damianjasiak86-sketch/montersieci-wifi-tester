@@ -152,6 +152,18 @@ void main() {
       expect(searchHardware('cisco rv340').first.model, 'RV340');
       expect(searchHardware('archer ax').length, greaterThan(3));
       expect(searchHardware('model-ktorego-nie-ma-xyz'), isEmpty);
+      // Dokładny model wygrywa z podobnym; inna cyfra to inny model.
+      expect(exactHardwareMatch('ASUS RT-AX58U')?.model, 'RT-AX58U');
+      expect(exactHardwareMatch('RTAX58U')?.model, 'RT-AX58U');
+      expect(exactHardwareMatch('ASUS RT-AX61U'), isNull);
+      expect(searchHardware('ASUS RT-AX58U').first.model, 'RT-AX58U');
+      expect(
+        similarHardware('ASUS RT-AX58U').any((e) => e.model == 'RT-AX58U'),
+        isFalse,
+      );
+      expect(exactHardwareMatch('Deco M4')?.model, 'Deco M4');
+      expect(exactHardwareMatch('Deco M5')?.model, 'Deco M5');
+      expect(exactHardwareMatch('M4R')?.model, 'Deco M4');
     });
   });
 }

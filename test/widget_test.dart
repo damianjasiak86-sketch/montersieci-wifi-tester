@@ -384,4 +384,76 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.textContaining('NieznanyModel XYZ123'), findsWidgets);
   });
+
+  testWidgets('Sprzet: zrodla i diagnostyka zwiniete, rozwijane dotknieciem', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: HardwarePage(network: null, scanResult: null)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Źródła i podstawy rozpoznania'), findsOneWidget);
+    expect(find.text('Diagnostyka rozpoznania'), findsOneWidget);
+    // Treść diagnostyki i kopiowanie dopiero po rozwinięciu.
+    expect(find.text('Kopiuj diagnostykę'), findsNothing);
+    expect(find.textContaining('Sygnały z sieci i dopasowanie'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Diagnostyka rozpoznania'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Diagnostyka rozpoznania'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kopiuj diagnostykę'), findsOneWidget);
+    expect(find.textContaining('Sygnały z sieci i dopasowanie'), findsWidgets);
+  });
+
+  testWidgets('Sprzet: podobny model nie zastępuje wpisanego spoza bazy', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 5000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: HardwarePage(network: null, scanResult: null)),
+      ),
+    );
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('Szukaj'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Model routera'),
+      'ASUS RT-AX58',
+    );
+    await tester.tap(find.text('Szukaj'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Wpisany model:'), findsOneWidget);
+    expect(find.text('Pobierz specyfikację online'), findsWidgets);
+    expect(
+      find.text('Zapisz ten model ręcznie bez specyfikacji'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Podobne w bazie'), findsWidgets);
+    expect(find.textContaining('Dokładny model:'), findsNothing);
+    // Dokładny model jest oznaczony i pierwszy.
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Model routera'),
+      'ASUS RT-AX58U',
+    );
+    await tester.tap(find.text('Szukaj'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Dokładny model: ASUS RT-AX58U'),
+      findsOneWidget,
+    );
+  });
 }

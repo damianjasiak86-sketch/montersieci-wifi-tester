@@ -3335,7 +3335,42 @@ AppManagedSystem? appManagedSystem({
   return null;
 }
 
+/// Dokładne dopasowanie wpisanego modelu do bazy: znormalizowane
+/// zapytanie musi być równe modelowi, nazwie z producentem albo aliasowi.
+/// Podobny model różniący się jedną cyfrą/literą (AX58U vs AX53U,
+/// Deco M4 vs M5) nigdy nie jest dokładnym dopasowaniem.
+HardwareSpec? exactHardwareMatch(String query) {
+  final q = _normalize(query);
+  if (q.isEmpty) return null;
+  // Wersja sprzętowa na końcu („Archer C7 v5”) nie zmienia modelu,
+  // ale inna cyfra modelu (AX58U vs AX53U) zawsze go zmienia.
+  final withoutVersion = _normalize(
+    query.replaceAll(
+      RegExp(
+        r'\b(v|ver\.?|rev\.?|version)\s*[0-9a-z.]+$',
+        caseSensitive: false,
+      ),
+      '',
+    ),
+  );
+  final queries = {q, withoutVersion};
+  for (final spec in activeHardwareDb) {
+    if (spec.isFirmware) continue;
+    for (final variant in _modelVariants(spec)) {
+      if (queries.contains(_normalize(variant))) return spec;
+    }
+    // Sam model bez producenta, np. „RT-AX58U” albo „Deco M4”.
+    if (queries.contains(_normalize(spec.model))) return spec;
+  }
+  return null;
+}
+
+/// Czy wpisany model jest dokładnie tym wpisem bazy.
+bool isExactHardwareMatch(String query, HardwareSpec spec) =>
+    exactHardwareMatch(query)?.displayName == spec.displayName;
+
 /// Wyszukiwarka modeli w bazie (poprawka ręczna montera).
+/// Ranking: dokładny model, potem prefiks modelu/nazwy, potem częściowe.
 List<HardwareSpec> searchHardware(String query) {
   final q = _normalize(query);
   final models = activeHardwareDb.where((s) => !s.isFirmware).toList();
@@ -3361,20 +3396,46 @@ List<HardwareSpec> searchHardware(String query) {
   }
 
   final results = models.where(matches).toList();
-  // Dokładniejsze dopasowania najpierw: model równy zapytaniu,
-  // potem nazwa zaczynająca się od zapytania.
   int rank(HardwareSpec s) {
-    if (_normalize(s.model) == q || _normalize(s.displayName) == q) return 0;
-    if (_normalize(s.displayName).startsWith(q)) return 1;
-    if (_normalize(s.model).startsWith(q)) return 2;
-    return 3;
+    final variants = _modelVariants(s).map(_normalize).toList();
+    if (variants.any((v) => v == q) || _normalize(s.model) == q) return 0;
+    if (_normalize(s.model).startsWith(q) ||
+        _normalize(s.displayName).startsWith(q)) {
+      return 1;
+    }
+    if (variants.any((v) => v.startsWith(q))) return 2;
+    // Wszystkie wyrazy zapytania jako osobne tokeny nazwy/aliasu.
+    final words = <String>{
+      for (final v in [s.displayName, s.model, ...s.aliases])
+        ...v
+            .toLowerCase()
+            .split(RegExp(r'[^a-z0-9]+'))
+            .map(_normalize)
+            .where((t) => t.isNotEmpty),
+    };
+    if (tokens.isNotEmpty && tokens.every(words.contains)) return 3;
+    return 4;
   }
 
   results.sort((a, b) {
     final r = rank(a).compareTo(rank(b));
-    return r != 0 ? r : a.displayName.compareTo(b.displayName);
+    if (r != 0) return r;
+    // Przy tym samym rankingu krótsza (bliższa zapytaniu) nazwa najpierw,
+    // żeby dłuższy podobny model nie przykrywał dokładniejszego.
+    final len = _normalize(a.model).length
+        .compareTo(_normalize(b.model).length);
+    return len != 0 ? len : a.displayName.compareTo(b.displayName);
   });
   return results;
+}
+
+/// Podobne modele z bazy, bez dokładnego dopasowania. Pokazywane tylko
+/// jako osobna lista do wyboru; nigdy nie zastępują wpisanego modelu.
+List<HardwareSpec> similarHardware(String query) {
+  final exact = exactHardwareMatch(query);
+  return searchHardware(query)
+      .where((s) => s.displayName != exact?.displayName)
+      .toList();
 }
 
 /// Kandydat modelu z tekstu OCR tabliczki znamionowej.
@@ -3426,7 +3487,8 @@ List<OcrCandidate> ocrCandidates(String text) {
     var basis = '';
     for (final candidate in _modelVariants(spec)) {
       final needle = _normalizeOcr(candidate);
-      final shortToken = needle.length == 3 &&
+      final shortToken =
+          needle.length == 3 &&
           text
               .toLowerCase()
               .split(RegExp(r'[^a-z0-9]+'))
@@ -3689,7 +3751,8 @@ ExtractedModel? extractModelFromText(String? text) {
   if (operator != null) {
     final name = operator.group(1)!;
     return ExtractedModel(
-      manufacturer: _brandIn(clean) ??
+      manufacturer:
+          _brandIn(clean) ??
           (name.toLowerCase().contains('box') &&
                   !name.toLowerCase().contains('connect')
               ? 'Orange'

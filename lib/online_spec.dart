@@ -155,6 +155,7 @@ class OnlineSpec {
     required this.fetchedAt,
     this.fields = const {},
     this.links = const [],
+    this.searchDiagnostic = '',
   });
 
   final String manufacturer;
@@ -169,6 +170,10 @@ class OnlineSpec {
   /// Znalezione linki do producenta (gdy parsowanie się nie udało).
   final List<String> links;
 
+  /// Diagnostyka wyszukiwania: zapytanie, wyszukiwarka, wybrana strona
+  /// producenta albo powód odrzucenia. Kopiowalna z ekranu Sprzęt.
+  final String searchDiagnostic;
+
   bool get hasFields => fields.isNotEmpty;
 
   Map<String, dynamic> toJson() => {
@@ -179,6 +184,7 @@ class OnlineSpec {
     'fetchedAt': fetchedAt,
     'fields': fields,
     'links': links,
+    'searchDiagnostic': searchDiagnostic,
   };
 
   factory OnlineSpec.fromJson(Map<String, dynamic> j) => OnlineSpec(
@@ -193,6 +199,7 @@ class OnlineSpec {
     links: (j['links'] as List<dynamic>? ?? const [])
         .map((e) => e.toString())
         .toList(),
+    searchDiagnostic: j['searchDiagnostic'] as String? ?? '',
   );
 }
 
@@ -203,10 +210,14 @@ class OnlineSpecResult {
     this.spec,
     required this.message,
     this.links = const [],
+    this.diagnostic = '',
   });
   final OnlineSpec? spec;
   final String message;
   final List<String> links;
+
+  /// Zapytanie, wyszukiwarka i powód wyboru/odrzucenia strony.
+  final String diagnostic;
   bool get ok => spec != null;
 }
 
@@ -411,6 +422,7 @@ OnlineSpec? validatedOnlineSpec(OnlineSpec spec) {
             sourceName: Uri.tryParse(links.first)?.host ?? links.first,
             fetchedAt: spec.fetchedAt,
             links: links,
+            searchDiagnostic: spec.searchDiagnostic,
           );
   }
   final fields = validateSpecFields(
@@ -429,6 +441,7 @@ OnlineSpec? validatedOnlineSpec(OnlineSpec spec) {
     fetchedAt: spec.fetchedAt,
     fields: fields,
     links: links,
+    searchDiagnostic: spec.searchDiagnostic,
   );
 }
 
@@ -443,10 +456,27 @@ List<String> extractSearchLinks(
   final hrefRe = RegExp(r'href="([^"]+)"', caseSensitive: false);
   for (final m in hrefRe.allMatches(html)) {
     var href = m.group(1)!.replaceAll('&amp;', '&');
+    if (href.startsWith('//')) href = 'https:$href';
     // DuckDuckGo: //duckduckgo.com/l/?uddg=<urlencoded>
     final uddg = RegExp(r'[?&]uddg=([^&]+)').firstMatch(href);
     if (uddg != null) {
       href = Uri.decodeComponent(uddg.group(1)!);
+    }
+    // Google: /url?q=<urlencoded>&sa=... oraz google.com/url?q=...
+    final googleQ = RegExp(r'(?:^|/)url\?q=([^&]+)').firstMatch(href);
+    if (googleQ != null) {
+      href = Uri.decodeComponent(googleQ.group(1)!);
+    }
+    // Bing: /ck/a?...&u=a1<base64url adresu>
+    final bingU = RegExp(r'[?&]u=a1([^&]+)').firstMatch(href);
+    if (bingU != null) {
+      try {
+        var b64 = Uri.decodeComponent(bingU.group(1)!);
+        b64 = b64.padRight((b64.length + 3) ~/ 4 * 4, '=');
+        href = utf8.decode(base64Url.decode(b64));
+      } catch (_) {
+        continue;
+      }
     }
     if (!href.startsWith('http')) continue;
     final host = Uri.tryParse(href)?.host.toLowerCase() ?? '';
@@ -474,6 +504,16 @@ List<String> extractSearchLinks(
     if (lower.contains('product')) s += 10;
     if (model.isNotEmpty && _normModel(u).contains(_normModel(model))) {
       s += 50;
+    }
+    // Strona innego, podobnego modelu nie wygrywa z dokładnym modelem.
+    if (model.isNotEmpty &&
+        !pageMatchesModel(
+          url: u,
+          title: '',
+          manufacturer: manufacturer,
+          model: model,
+        )) {
+      s -= 40;
     }
     if (isGenericManufacturerPage(u)) s -= 80;
     if (lower.endsWith('.pdf')) s -= 30;
@@ -647,9 +687,26 @@ Future<String?> _fetchText(HttpClient client, Uri uri) async {
   }
 }
 
+/// Czy odpowiedź wyszukiwarki to blokada/consent, a nie wyniki.
+/// Google potrafi zwrócić captcha albo stronę zgody dla zapytania
+/// automatycznego; wtedy przechodzimy do wyszukiwarki zapasowej.
+bool searchEngineBlocked(String html) {
+  final lower = html.toLowerCase();
+  return lower.contains('unusual traffic') ||
+      lower.contains('before you continue') ||
+      lower.contains('consent.google') ||
+      lower.contains('/sorry/') ||
+      lower.contains('captcha') ||
+      lower.contains('are you a robot') ||
+      lower.contains('verify you are human');
+}
+
 /// Szuka strony producenta dla modelu i pobiera specyfikację.
-/// Zawsze zwraca wynik z komunikatem: specyfikację, linki albo przyczynę
-/// błędu (brak internetu, wyszukiwarka nie odpowiada, walidacja strony).
+/// Kolejność jak prosił monter: najpierw wyszukiwarka (Google, zapasowo
+/// Bing i DuckDuckGo) z dokładnym modelem w cudzysłowie, a z wyników
+/// wybierana jest wyłącznie oficjalna domena producenta i tylko strona
+/// dokładnie tego modelu. Wyniki spoza producenta są odrzucane w całości.
+/// Zawsze zwraca wynik z komunikatem i diagnostyką wyszukiwania.
 Future<OnlineSpecResult> fetchOnlineSpec({
   required String manufacturer,
   required String model,
@@ -659,19 +716,35 @@ Future<OnlineSpecResult> fetchOnlineSpec({
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   Future<String?> fetch(Uri uri) =>
       fetcher != null ? fetcher(uri) : _fetchText(client, uri);
+  final diagnostic = <String>[];
+  String diag() => diagnostic.join('\n');
+  // „Deco M4 (M4R 1.0)” i „Archer C7 v5” szukamy jako Deco M4 / Archer C7:
+  // kod węzła i wersja sprzętowa nie są częścią nazwy handlowej modelu.
+  final effectiveModel = model
+      .replaceAll(RegExp(r'\([^)]*\)'), '')
+      .replaceAll(
+        RegExp(
+          r'\b(v|ver\.?|rev\.?|version)\s*[0-9a-z.]+$',
+          caseSensitive: false,
+        ),
+        '',
+      )
+      .trim();
+  final searchModel = effectiveModel.isEmpty ? model : effectiveModel;
   try {
     final name = [
       manufacturer,
-      model,
+      searchModel,
     ].where((e) => e.trim().isNotEmpty).join(' ');
     if (name.isEmpty) {
       return const OnlineSpecResult(
         message: 'Nie znam producenta ani modelu, więc nie wiem, czego szukać online. Wpisz model ręcznie albo zrób zdjęcie tabliczki.',
+        diagnostic: 'Brak producenta i modelu, wyszukiwania nie uruchomiono.',
       );
     }
     final domains = manufacturerDomainsFor(
       manufacturer: manufacturer,
-      model: model,
+      model: searchModel,
     );
     if (domains.isEmpty) {
       return OnlineSpecResult(
@@ -680,152 +753,244 @@ Future<OnlineSpecResult> fetchOnlineSpec({
             'bo nie znam oficjalnej domeny producenta tego modelu. '
             'Nie pokazuję linków pośrednich (Wikipedia, sklepy, recenzje). '
             'Wpisz producenta z tabliczki albo zapisz model ręcznie.',
+        diagnostic:
+            'Model: $name\nNie znam oficjalnej domeny producenta, '
+            'wyszukiwania nie uruchomiono.',
       );
     }
-    onStage?.call('Szukam strony producenta dla „$name” w wyszukiwarce…');
-    // Wyszukiwarka służy wyłącznie do znalezienia strony producenta:
-    // każde zapytanie jest ograniczone operatorem site: do oficjalnej
-    // domeny producenta, a wyniki spoza niej są odrzucane w całości.
+    diagnostic.add('Model: $name');
+    diagnostic.add('Oficjalna domena producenta: ${domains.join(', ')}');
+    onStage?.call('Szukam „$name” w wyszukiwarce, potem strona producenta…');
+    // Najpierw zwykłe zapytanie z dokładnym modelem, potem site: domeny
+    // producenta. W obu przypadkach z wyników zostaje tylko producent.
     final queries = <String>[
-      for (final domain in domains.take(3))
+      '"$name" specyfikacja',
+      for (final domain in domains.take(2))
         'site:$domain "$name" specyfikacja dane techniczne',
       for (final domain in domains.take(2))
-        'site:$domain "$model" specifications datasheet',
-      for (final domain in domains.take(2)) 'site:$domain "$model"',
+        'site:$domain "$searchModel" specifications',
+    ];
+    final engines = <(String, Uri Function(String))>[
+      (
+        'Google',
+        (q) => Uri.parse(
+          'https://www.google.com/search?q=${Uri.encodeQueryComponent(q)}&hl=pl',
+        ),
+      ),
+      (
+        'Bing',
+        (q) => Uri.parse(
+          'https://www.bing.com/search?q=${Uri.encodeQueryComponent(q)}',
+        ),
+      ),
+      (
+        'DuckDuckGo',
+        (q) => Uri.parse(
+          'https://html.duckduckgo.com/html/?q=${Uri.encodeQueryComponent(q)}',
+        ),
+      ),
     ];
     var links = <String>[];
     var anySearchAnswered = false;
-    bool hasCandidate() => links.any(
+    bool hasExactCandidate() => links.any(
       (l) =>
           isManufacturerUrl(l, manufacturer: manufacturer, model: model) &&
-          !isGenericManufacturerPage(l),
+          !isGenericManufacturerPage(l) &&
+          pageMatchesModel(
+            url: l,
+            title: '',
+            manufacturer: manufacturer,
+            model: searchModel,
+          ),
     );
     for (final q in queries) {
-      final encoded = Uri.encodeQueryComponent(q);
-      final searchUrls = [
-        Uri.parse('https://html.duckduckgo.com/html/?q=$encoded'),
-        Uri.parse('https://lite.duckduckgo.com/lite/?q=$encoded'),
-        Uri.parse('https://www.bing.com/search?q=$encoded'),
-      ];
-      for (final url in searchUrls) {
-        final html = await fetch(url);
-        if (html == null || html.isEmpty) continue;
+      diagnostic.add('Zapytanie: $q');
+      for (final (engineName, buildUrl) in engines) {
+        final html = await fetch(buildUrl(q));
+        if (html == null || html.isEmpty) {
+          diagnostic.add('$engineName: brak odpowiedzi');
+          continue;
+        }
+        if (searchEngineBlocked(html)) {
+          diagnostic.add(
+            '$engineName: zablokował zapytanie automatyczne, '
+            'przechodzę do wyszukiwarki zapasowej',
+          );
+          continue;
+        }
         anySearchAnswered = true;
         final found = extractSearchLinks(
           html,
-          model: model,
+          model: searchModel,
           manufacturer: manufacturer,
+        );
+        diagnostic.add(
+          '$engineName: odpowiedział, stron producenta w wynikach: '
+          '${found.length} (wyniki spoza producenta odrzucone)',
         );
         for (final l in found) {
           if (!links.contains(l)) links.add(l);
         }
-        if (hasCandidate()) break;
+        if (hasExactCandidate()) break;
       }
-      if (hasCandidate()) break;
+      if (hasExactCandidate()) break;
     }
     final supportUrl = 'https://${domains.first}/';
     if (links.isEmpty) {
+      diagnostic.add('Wybrana strona producenta: brak');
       return OnlineSpecResult(
         message: anySearchAnswered
             ? 'Nie znaleziono specyfikacji na stronie producenta dla „$name”. '
-                  'Nie pokazuję linków pośrednich (Wikipedia, sklepy, '
-                  'porównywarki, recenzje). Sprawdź zapis modelu z tabliczki '
-                  'albo otwórz oficjalną stronę producenta poniżej.'
-            : 'Nie udało się połączyć z wyszukiwarką. Sprawdź, czy telefon '
-                  'ma internet w tej sieci (brama może nie mieć wyjścia na '
-                  'świat), i spróbuj ponownie. Baza offline działa dalej.',
+                  'Wyszukiwarka nie dała strony producenta dla dokładnie tego '
+                  'modelu, a linków pośrednich nie pokazuję. Sprawdź zapis '
+                  'modelu z tabliczki albo otwórz oficjalną stronę producenta poniżej.'
+            : 'Nie udało się połączyć z wyszukiwarką (Google, Bing ani '
+                  'DuckDuckGo nie odpowiedziały). Sprawdź, czy telefon ma '
+                  'internet w tej sieci, i spróbuj ponownie. Baza offline działa dalej.',
         links: anySearchAnswered ? [supportUrl] : const [],
+        diagnostic: diag(),
       );
     }
 
+    // Kandydaci: tylko producent, tylko strona dokładnie tego modelu
+    // (model w adresie strony). Strona podobnego modelu jest odrzucana,
+    // nie pokazywana jako wynik dla wpisanego modelu.
     final candidates = links
         .where(
           (l) =>
               isManufacturerUrl(l, manufacturer: manufacturer, model: model) &&
-              !isGenericManufacturerPage(l),
+              !isGenericManufacturerPage(l) &&
+              pageMatchesModel(
+                url: l,
+                title: '',
+                manufacturer: manufacturer,
+                model: searchModel,
+              ),
         )
         .take(4)
         .toList();
+    final rejected = links.where((l) => !candidates.contains(l)).toList();
+    for (final l in rejected.take(6)) {
+      diagnostic.add(
+        'Odrzucono stronę producenta nie dla dokładnie tego modelu '
+        'albo ogólną: $l',
+      );
+    }
     if (candidates.isEmpty) {
-      final fallback = links
-          .where(
-            (l) =>
-                isManufacturerUrl(l, manufacturer: manufacturer, model: model),
-          )
-          .take(1)
-          .toList();
-      final shown = fallback.isEmpty ? [supportUrl] : fallback;
+      diagnostic.add(
+        'Wybrana strona producenta: brak dla dokładnie tego modelu',
+      );
       return OnlineSpecResult(
         spec: OnlineSpec(
           manufacturer: manufacturer,
-          model: model,
-          sourceUrl: shown.first,
-          sourceName: Uri.parse(shown.first).host,
+          model: searchModel,
+          sourceUrl: supportUrl,
+          sourceName: Uri.parse(supportUrl).host,
           fetchedAt: DateTime.now().toIso8601String().substring(0, 10),
-          links: shown,
+          links: [supportUrl],
+          searchDiagnostic: diag(),
         ),
         message:
-            'Nie znaleziono specyfikacji na stronie producenta dla „$name”. '
-            'Znaleziono tylko ogólną stronę producenta poniżej; nie pokazuję '
-            'linków pośrednich ani zgadywanych wartości.',
-        links: shown,
+            'Nie znaleziono specyfikacji na stronie producenta dla dokładnie '
+            'modelu „$name”. Nie zamieniam go na podobny model i nie pokazuję '
+            'linków pośrednich. Poniżej tylko oficjalna strona producenta.',
+        links: [supportUrl],
+        diagnostic: diag(),
       );
     }
 
     OnlineSpec? best;
     var anyPageAnswered = false;
+    final exactLinks = <String>[];
     for (final link in candidates) {
       onStage?.call('Pobieram stronę producenta: ${Uri.parse(link).host}…');
       final html = await fetch(Uri.parse(link));
-      if (html == null) continue;
+      if (html == null) {
+        diagnostic.add('Strona producenta nie odpowiada: $link');
+        continue;
+      }
       anyPageAnswered = true;
+      // Tytuł strony też musi dotyczyć dokładnie tego modelu.
+      if (!pageMatchesModel(
+        url: link,
+        title: pageTitle(html),
+        manufacturer: manufacturer,
+        model: searchModel,
+      )) {
+        diagnostic.add(
+          'Odrzucono stronę producenta, tytuł nie dotyczy dokładnie '
+          'modelu „$searchModel”: $link',
+        );
+        continue;
+      }
+      exactLinks.add(link);
+      diagnostic.add('Wybrana strona producenta: $link');
       final fields = parseSpecPage(
         html,
         manufacturer: manufacturer,
-        model: model,
+        model: searchModel,
         sourceUrl: link,
       );
       final host = Uri.parse(link).host;
       final spec = OnlineSpec(
         manufacturer: manufacturer,
-        model: model,
+        model: searchModel,
         sourceUrl: link,
         sourceName: pageTitle(html).isNotEmpty ? pageTitle(html) : host,
         fetchedAt: DateTime.now().toIso8601String().substring(0, 10),
         fields: fields,
-        links: candidates,
+        links: exactLinks,
+        searchDiagnostic: diag(),
       );
       if (fields.length >= 2) {
         return OnlineSpecResult(
           spec: spec,
           message: 'Pobrano specyfikację ze strony producenta.',
-          links: candidates,
+          links: exactLinks,
+          diagnostic: diag(),
         );
       }
-      best ??= spec;
-      if (best.fields.isEmpty && fields.isNotEmpty) best = spec;
+      if (best == null || (best.fields.isEmpty && fields.isNotEmpty)) {
+        best = spec;
+      }
     }
-    final fallbackSpec =
-        best ??
-        OnlineSpec(
+    if (best == null) {
+      diagnostic.add('Wybrana strona producenta: brak po walidacji tytułu');
+      return OnlineSpecResult(
+        spec: OnlineSpec(
           manufacturer: manufacturer,
-          model: model,
-          sourceUrl: candidates.first,
-          sourceName: Uri.parse(candidates.first).host,
+          model: searchModel,
+          sourceUrl: supportUrl,
+          sourceName: Uri.parse(supportUrl).host,
           fetchedAt: DateTime.now().toIso8601String().substring(0, 10),
-          links: candidates,
-        );
+          links: [supportUrl],
+          searchDiagnostic: diag(),
+        ),
+        message: anyPageAnswered
+            ? 'Nie znaleziono specyfikacji na stronie producenta dla dokładnie '
+                  'modelu „$name” (znalezione strony dotyczyły innego modelu '
+                  'albo były ogólne). Nie pokazuję linków pośrednich.'
+            : 'Strony producenta nie odpowiadają. Sprawdź internet i spróbuj '
+                  'ponownie; poniżej tylko oficjalna strona producenta.',
+        links: [supportUrl],
+        diagnostic: diag(),
+      );
+    }
     return OnlineSpecResult(
-      spec: fallbackSpec,
-      message: anyPageAnswered
-          ? 'Nie znaleziono specyfikacji na stronie producenta dla „$name” w formie do automatycznego odczytu (walidacja odrzuca ogólne strony i pola o złym formacie). Otwórz link do producenta poniżej.'
-          : 'Strony producenta nie odpowiadają. Sprawdź internet i spróbuj ponownie; linki poniżej możesz otworzyć ręcznie.',
-      links: candidates,
+      spec: best,
+      message:
+          'Nie znaleziono specyfikacji na stronie producenta dla „$name” w formie '
+          'do automatycznego odczytu (walidacja odrzuca ogólne strony i pola '
+          'o złym formacie). Otwórz stronę producenta dla tego modelu poniżej.',
+      links: exactLinks,
+      diagnostic: diag(),
     );
   } catch (e) {
+    diagnostic.add('Błąd pobierania: $e');
     return OnlineSpecResult(
       message:
           'Pobieranie specyfikacji nie powiodło się: $e. Sprawdź internet i spróbuj ponownie. Baza offline działa dalej.',
+      diagnostic: diag(),
     );
   } finally {
     client.close(force: true);

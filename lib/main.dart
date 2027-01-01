@@ -443,6 +443,44 @@ String scanNetworkKeyOf(CurrentNetwork? net) {
   return 'scan:${id.fingerprint}';
 }
 
+/// Sekcja zwijana: nagłówek ze strzałką, treść dopiero po dotknięciu.
+/// Źródła, podstawy i diagnostyka na ekranie Sprzęt są domyślnie
+/// zwinięte, żeby nie zalewały ekranu tekstem.
+class CollapsibleSection extends StatelessWidget {
+  const CollapsibleSection({
+    super.key,
+    required this.title,
+    required this.children,
+    this.subtitle,
+  });
+
+  final String title;
+  final String? subtitle;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 8),
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+        ),
+        subtitle: subtitle == null
+            ? null
+            : Text(
+                subtitle!,
+                style: const TextStyle(color: muted, fontSize: 13),
+              ),
+        children: children,
+      ),
+    );
+  }
+}
+
 Widget sourceChip(DataSource source) =>
     Text(source.label, style: const TextStyle(color: cyan, fontSize: 11));
 
@@ -1560,9 +1598,7 @@ class _DevicesPageState extends State<DevicesPage> {
               'i dotknij „Skanuj urządzenia”.',
             )
           else if (devices.isEmpty && !_scanning)
-            const StageNote(
-              'Nic nie znaleziono dla tego zapytania.',
-            )
+            const StageNote('Nic nie znaleziono dla tego zapytania.')
           else
             for (final device in devices) ...[
               _DeviceTile(
@@ -2024,6 +2060,7 @@ class _HardwarePageState extends State<HardwarePage> {
   bool _onlineBusy = false;
   String? _onlineForKey;
   String? _onlineStatus;
+  String? _onlineDiagnostic;
   bool _ocrBusy = false;
   bool _dbBusy = false;
   String? _dbMessage;
@@ -2117,6 +2154,7 @@ class _HardwarePageState extends State<HardwarePage> {
         _ocrDiagnostic = null;
         _onlineSpec = null;
         _onlineForKey = null;
+        _onlineDiagnostic = null;
       });
       _loadSavedRouter();
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkPanel());
@@ -2161,7 +2199,9 @@ class _HardwarePageState extends State<HardwarePage> {
         );
         if (identity.conflictsWith(savedIdentity)) continue;
         setState(() {
-          _manualSpec = matchHardware(record['manualModel'] as String? ?? '');
+          _manualSpec = exactHardwareMatch(
+            record['manualModel'] as String? ?? '',
+          );
           _manualManufacturer = record['manufacturer'] as String? ?? '';
           _manualModelText = record['model'] as String? ?? '';
           _manualManufacturerCtrl.text = _manualManufacturer;
@@ -2210,6 +2250,7 @@ class _HardwarePageState extends State<HardwarePage> {
       _savedIdentity = null;
       _onlineSpec = null;
       _onlineForKey = null;
+      _onlineDiagnostic = null;
     });
   }
 
@@ -2219,11 +2260,15 @@ class _HardwarePageState extends State<HardwarePage> {
       _manualModelText = _manualModelCtrl.text.trim();
       // Model spoza bazy też ma się pokazać na karcie sprzętu:
       // poprzedni wybór z bazy nie może go przykrywać.
-      _manualSpec = matchHardware('$_manualManufacturer $_manualModelText');
+      // Tylko dokładny model z bazy; podobny model nie zastępuje wpisanego.
+      _manualSpec = exactHardwareMatch(
+        '$_manualManufacturer $_manualModelText',
+      );
       _hideSavedRouter = false;
       _loginError = null;
       _onlineSpec = null;
       _onlineForKey = null;
+      _onlineDiagnostic = null;
     });
     await _saveRouterRecord(source: 'wpisane ręcznie przez montera');
   }
@@ -2292,6 +2337,7 @@ class _HardwarePageState extends State<HardwarePage> {
       _hideSavedRouter = true;
       _onlineSpec = null;
       _onlineForKey = null;
+      _onlineDiagnostic = null;
     });
     final result = await loginToRouter(
       gateway: gateway,
@@ -2340,10 +2386,13 @@ class _HardwarePageState extends State<HardwarePage> {
         _manualModelText = result.model ?? '';
         _manualManufacturerCtrl.text = _manualManufacturer;
         _manualModelCtrl.text = _manualModelText;
-        _manualSpec = matchHardware(
-          '${result.manufacturer ?? ''} ${result.model ?? ''} '
-          '${result.boardName ?? ''}',
-        );
+        _manualSpec =
+            exactHardwareMatch(
+              '${result.manufacturer ?? ''} ${result.model ?? ''}',
+            ) ??
+            (result.model == null
+                ? matchHardware(result.boardName ?? '')
+                : null);
       });
       await _saveRouterRecord(
         source: 'odczytane po zalogowaniu do routera, tylko odczyt',
@@ -2465,9 +2514,7 @@ class _HardwarePageState extends State<HardwarePage> {
                       ? null
                       : () async {
                           final messenger = ScaffoldMessenger.of(context);
-                          await Clipboard.setData(
-                            ClipboardData(text: ocrText),
-                          );
+                          await Clipboard.setData(ClipboardData(text: ocrText));
                           messenger.showSnackBar(
                             const SnackBar(
                               content: Text('Skopiowano tekst z tabliczki.'),
@@ -2540,7 +2587,7 @@ class _HardwarePageState extends State<HardwarePage> {
       // Model spoza bazy offline: zapisujemy odczytany producent/model,
       // ekran pokaże go jako model z przyciskiem specyfikacji online.
       setState(() {
-        _manualSpec = matchHardware(chosen.displayName);
+        _manualSpec = exactHardwareMatch(chosen.displayName);
         _manualManufacturer = chosen.manufacturer ?? '';
         _manualModelText = chosen.model;
         _manualManufacturerCtrl.text = _manualManufacturer;
@@ -2549,6 +2596,7 @@ class _HardwarePageState extends State<HardwarePage> {
         _loginError = null;
         _onlineSpec = null;
         _onlineForKey = null;
+        _onlineDiagnostic = null;
         _nameplateSource =
             'rozpoznane ze zdjęcia tabliczki, zatwierdzone przez montera';
       });
@@ -2586,8 +2634,97 @@ class _HardwarePageState extends State<HardwarePage> {
       _loginError = null;
       _onlineSpec = null;
       _onlineForKey = null;
+      _onlineDiagnostic = null;
     });
     await _saveRouterRecord(source: source);
+  }
+
+  Widget _modelTile(HardwareSpec candidate, {bool exact = false}) {
+    final selected = _manualSpec?.displayName == candidate.displayName;
+    return ListTile(
+      dense: true,
+      leading: Icon(
+        selected ? Icons.check_circle : Icons.router_outlined,
+        color: selected ? green : muted,
+      ),
+      title: Text(
+        exact
+            ? 'Dokładny model: ${candidate.displayName}'
+            : candidate.displayName,
+      ),
+      subtitle: Text(
+        '${candidate.wifiGeneration} · ${candidate.bandsAndSpeeds}',
+      ),
+      onTap: () => _chooseManual(candidate),
+    );
+  }
+
+  /// Wpisany model spoza bazy: wynik ręczny z online producenta i zapisem.
+  /// Podobne modele z bazy są osobną listą do wyboru i nie zastępują go.
+  Widget _manualModelCard(String query, {required bool hasSimilar}) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Wpisany model: „$query”',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              hasSimilar
+                  ? 'Dokładnie tego modelu nie ma w bazie sprzętu '
+                        '(${activeHardwareDb.length} modeli). Podobne modele '
+                        'poniżej są tylko do wyboru — nie zastępują wpisanego.'
+                  : 'Modelu „$query” nie ma w bazie sprzętu '
+                        '(${activeHardwareDb.length} modeli).',
+              style: const TextStyle(color: muted, height: 1.35),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _onlineBusy
+                  ? null
+                  : () async {
+                      await _saveSearchedModel(query);
+                      if (!mounted) return;
+                      await _fetchOnline(_manualManufacturer, _manualModelText);
+                    },
+              icon: const Icon(Icons.cloud_download_outlined),
+              label: const Text('Pobierz specyfikację online'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+                backgroundColor: cyan,
+                foregroundColor: const Color(0xFF04263B),
+              ),
+            ),
+            if (_onlineStatus != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _onlineBusy
+                    ? 'Pobieram specyfikację… $_onlineStatus'
+                    : _onlineStatus!,
+                style: const TextStyle(fontSize: 15, height: 1.35),
+              ),
+            ],
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => _saveSearchedModel(query),
+              icon: const Icon(Icons.save_outlined),
+              label: const Text('Zapisz ten model ręcznie bez specyfikacji'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// Przycisk „Szukaj” przy ręcznym wpisywaniu modelu: uaktywnia
@@ -2621,11 +2758,12 @@ class _HardwarePageState extends State<HardwarePage> {
       _manualModelText = model;
       _manualManufacturerCtrl.text = manufacturer;
       _manualModelCtrl.text = model;
-      _manualSpec = matchHardware('$manufacturer $model');
+      _manualSpec = exactHardwareMatch('$manufacturer $model');
       _hideSavedRouter = false;
       _loginError = null;
       _onlineSpec = null;
       _onlineForKey = null;
+      _onlineDiagnostic = null;
     });
     await _saveRouterRecord(
       source: 'wpisane ręcznie przez montera, model spoza bazy sprzętu',
@@ -2662,7 +2800,14 @@ class _HardwarePageState extends State<HardwarePage> {
       if (spec.fields.length != cached.fields.length) {
         await LocalStore.set(key, jsonEncode(spec.toJson()));
       }
-      if (mounted) setState(() => _onlineSpec = spec);
+      if (mounted) {
+        setState(() {
+          _onlineSpec = spec;
+          if (spec.searchDiagnostic.isNotEmpty) {
+            _onlineDiagnostic = spec.searchDiagnostic;
+          }
+        });
+      }
     } catch (_) {}
   }
 
@@ -2705,6 +2850,9 @@ class _HardwarePageState extends State<HardwarePage> {
     setState(() {
       _onlineBusy = false;
       _onlineStatus = result.message;
+      _onlineDiagnostic = result.diagnostic.isEmpty
+          ? result.spec?.searchDiagnostic
+          : result.diagnostic;
     });
     final spec = result.spec;
     if (spec == null) {
@@ -2781,6 +2929,8 @@ class _HardwarePageState extends State<HardwarePage> {
       'baza sprzętu: $activeHardwareDbDescription',
       'specyfikacja online: ${v(_onlineStatus)}'
           '${_onlineSpec == null ? '' : ' źródło ${_onlineSpec!.sourceUrl}'}',
+      if (_onlineDiagnostic != null && _onlineDiagnostic!.isNotEmpty)
+        'wyszukiwanie online:\n$_onlineDiagnostic',
     ].join('\n');
   }
 
@@ -2817,17 +2967,22 @@ class _HardwarePageState extends State<HardwarePage> {
     final savedSpec = _hideSavedRouter ? null : _manualSpec;
     final savedManufacturer = _hideSavedRouter ? '' : _manualManufacturer;
     final savedModelText = _hideSavedRouter ? '' : _manualModelText;
-    final spec = _loginResult != null
-        ? matchHardware(
-            '${_loginResult!.manufacturer ?? ''} '
-            '${_loginResult!.model ?? ''} '
-            '${_loginResult!.boardName ?? ''}',
-          )
-        : savedSpec ??
-              matchHardware('$savedManufacturer $savedModelText') ??
-              ident.spec;
     final hasManualText =
         savedManufacturer.isNotEmpty || savedModelText.isNotEmpty;
+    // Wpisany/odczytany model spoza bazy nie jest zamieniany na podobny
+    // model z bazy ani na rozpoznanie z sieci: specyfikacja tylko dla
+    // dokładnie tego modelu, inaczej droga online producenta.
+    final spec = _loginResult != null
+        ? exactHardwareMatch(
+                '${_loginResult!.manufacturer ?? ''} '
+                '${_loginResult!.model ?? ''}',
+              ) ??
+              (_loginResult!.model == null
+                  ? matchHardware(_loginResult!.boardName ?? '')
+                  : null)
+        : hasManualText
+        ? savedSpec ?? exactHardwareMatch('$savedManufacturer $savedModelText')
+        : ident.spec;
     final manufacturer = _loginResult != null
         ? _loginResult!.manufacturer
         : savedSpec?.manufacturer ??
@@ -2876,6 +3031,40 @@ class _HardwarePageState extends State<HardwarePage> {
             : firmware != null
             ? '${firmware.displayName} (model nieznany)'
             : 'jeszcze nie rozpoznano');
+
+    // Podstawy/źródła rozpoznania: domyślnie zwinięte pod nagłówkiem,
+    // na karcie zostają producent, model, oprogramowanie i przyciski.
+    final manufacturerDetail = _loginResult?.manufacturer != null
+        ? 'Producent — pewność wysoka: ${_loginResult!.basis}'
+        : savedSpec != null || savedManufacturer.isNotEmpty
+        ? 'Producent — ${_savedSource ?? 'wpisane ręcznie przez montera'}'
+        : ident.manufacturerBasis == null
+        ? null
+        : 'Producent — pewność ${ident.manufacturerConfidence}: '
+              '${ident.manufacturerBasis}';
+    final modelDetail = _loginResult?.model != null
+        ? 'Model — pewność wysoka: ${_loginResult!.basis}'
+              '${_loginResult!.boardName == null ? '' : ' · płyta: ${_loginResult!.boardName}'}'
+        : savedSpec != null || savedModelText.isNotEmpty
+        ? 'Model — ${_savedSource ?? 'wpisane ręcznie przez montera (z tabliczki)'}'
+        : ident.modelBasis == null
+        ? (ident.isOpenWrt
+              ? 'Modelu nie wykryto bez logowania do routera. OpenWrt '
+                    'zastępuje oprogramowanie producenta, a strona logowania '
+                    'LuCI nie podaje modelu sprzętu. Model dopisz z tabliczki poniżej.'
+              : null)
+        : 'Model — pewność ${ident.modelConfidence}: ${ident.modelBasis}';
+    final firmwareDetail = _loginResult?.firmware != null
+        ? 'Oprogramowanie — pewność wysoka: ${_loginResult!.basis}'
+              '${_loginResult!.kernel == null ? '' : ' · kernel ${_loginResult!.kernel}'}'
+        : firmware != null
+        ? 'Oprogramowanie — pewność ${firmware.confidence}: ${firmware.basis}'
+        : appManaged?.explanation;
+    final sourceLines = <String>[
+      ?manufacturerDetail,
+      ?modelDetail,
+      ?firmwareDetail,
+    ];
 
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -2979,14 +3168,7 @@ class _HardwarePageState extends State<HardwarePage> {
                       : manufacturer != null
                       ? DataSource.detected
                       : DataSource.noMeasurement,
-                  detail: _loginResult?.manufacturer != null
-                      ? 'pewność wysoka: ${_loginResult!.basis}'
-                      : savedSpec != null || savedManufacturer.isNotEmpty
-                      ? (_savedSource ?? 'wpisane ręcznie przez montera')
-                      : ident.manufacturerBasis == null
-                      ? null
-                      : 'pewność ${ident.manufacturerConfidence}: '
-                            '${ident.manufacturerBasis}',
+                  detail: null,
                 ),
                 const Divider(height: 1, color: navyBorder),
                 HardwareRow(
@@ -2997,33 +3179,19 @@ class _HardwarePageState extends State<HardwarePage> {
                       : model != null
                       ? DataSource.detected
                       : DataSource.noMeasurement,
-                  detail: _loginResult?.model != null
-                      ? 'pewność wysoka: ${_loginResult!.basis}'
-                            '${_loginResult!.boardName == null ? '' : ' · płyta: ${_loginResult!.boardName}'}'
-                      : savedSpec != null || savedModelText.isNotEmpty
-                      ? (_savedSource ??
-                            'wpisane ręcznie przez montera (z tabliczki)')
-                      : ident.modelBasis == null
-                      ? (ident.isOpenWrt
-                            ? 'Modelu nie wykryto bez logowania do routera. '
-                                  'OpenWrt zastępuje oprogramowanie producenta, '
-                                  'a strona logowania LuCI nie podaje modelu '
-                                  'sprzętu. Model dopisz z tabliczki poniżej.'
-                            : null)
-                      : 'pewność ${ident.modelConfidence}: '
-                            '${ident.modelBasis}',
+                  detail: ident.isOpenWrt && model == null
+                      ? 'Modelu nie wykryto bez logowania.'
+                      : null,
                 ),
                 const Divider(height: 1, color: navyBorder),
                 HardwareRow(
                   label: 'Oprogramowanie',
                   value: firmwareValue,
                   source: firmwareSource,
-                  detail: _loginResult?.firmware != null
-                      ? 'pewność wysoka: ${_loginResult!.basis}'
-                            '${_loginResult!.kernel == null ? '' : ' · kernel ${_loginResult!.kernel}'}'
-                      : firmware != null
-                      ? 'pewność ${firmware.confidence}: ${firmware.basis}'
-                      : appManaged?.explanation,
+                  detail: appManaged == null
+                      ? null
+                      : '${appManaged.systemName} nie ma panelu WWW, '
+                            'logowanie w aplikacji ${appManaged.appName}.',
                 ),
                 const SizedBox(height: 10),
                 HardwareRow(
@@ -3041,34 +3209,61 @@ class _HardwarePageState extends State<HardwarePage> {
                       ? DataSource.measured
                       : DataSource.unavailable,
                 ),
-                if (upnpText.isNotEmpty) ...[
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Opis UPnP bramy',
-                    value: upnpText,
-                    source: DataSource.detected,
-                  ),
-                ],
-                if (_panelInfo != null) ...[
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Panel WWW bramy',
-                    value: _panelInfo!.displayText,
-                    source: DataSource.detected,
-                    detail:
-                        'odczyt bez logowania (${_panelInfo!.scheme}'
-                        '${_panelInfo!.port != null ? ':${_panelInfo!.port}' : ''})',
-                  ),
-                ],
-                if (_gatewayInfo?.sshBanner != null) ...[
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Baner SSH bramy',
-                    value: _gatewayInfo!.sshBanner!,
-                    source: DataSource.detected,
-                    detail: 'pierwsza linia SSH, bez logowania',
-                  ),
-                ],
+                const Divider(height: 1, color: navyBorder),
+                CollapsibleSection(
+                  title: 'Źródła i podstawy rozpoznania',
+                  subtitle: 'Dotknij, aby rozwinąć',
+                  children: [
+                    for (final line in sourceLines)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            line,
+                            style: const TextStyle(
+                              color: muted,
+                              fontSize: 13,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (upnpText.isNotEmpty)
+                      DataRow(
+                        label: 'Opis UPnP bramy',
+                        value: upnpText,
+                        source: DataSource.detected,
+                      ),
+                    if (_panelInfo != null)
+                      DataRow(
+                        label: 'Panel WWW bramy',
+                        value: _panelInfo!.displayText,
+                        source: DataSource.detected,
+                        detail:
+                            'odczyt bez logowania (${_panelInfo!.scheme}'
+                            '${_panelInfo!.port != null ? ':${_panelInfo!.port}' : ''})',
+                      ),
+                    if (_gatewayInfo?.sshBanner != null)
+                      DataRow(
+                        label: 'Baner SSH bramy',
+                        value: _gatewayInfo!.sshBanner!,
+                        source: DataSource.detected,
+                        detail: 'pierwsza linia SSH, bez logowania',
+                      ),
+                    if (sourceLines.isEmpty &&
+                        upnpText.isEmpty &&
+                        _panelInfo == null &&
+                        _gatewayInfo?.sshBanner == null)
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Brak sygnałów rozpoznania z sieci.',
+                          style: TextStyle(color: muted, fontSize: 13),
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -3091,11 +3286,7 @@ class _HardwarePageState extends State<HardwarePage> {
                     source: savedSpec != null
                         ? DataSource.manual
                         : DataSource.detected,
-                    detail: ident.isOpenWrt
-                        ? 'specyfikacja dotyczy sprzętu; oprogramowanie '
-                              'to ${_loginResult?.firmware ?? firmware?.displayName ?? 'OpenWrt'}, nie oryginalne '
-                              'oprogramowanie producenta'
-                        : null,
+                    detail: null,
                   ),
                   const Divider(height: 1, color: navyBorder),
                   DataRow(
@@ -3108,7 +3299,6 @@ class _HardwarePageState extends State<HardwarePage> {
                     label: 'Generacja WiFi',
                     value: spec.wifiGeneration,
                     source: DataSource.inferred,
-                    detail: 'specyfikacja producenta z bazy sprzętu',
                   ),
                   const Divider(height: 1, color: navyBorder),
                   DataRow(
@@ -3143,11 +3333,18 @@ class _HardwarePageState extends State<HardwarePage> {
                     source: DataSource.inferred,
                   ),
                   const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Strona producenta',
-                    value: spec.manufacturerUrl,
-                    source: DataSource.inferred,
-                    detail: 'dane producentów, $activeHardwareDbDescription',
+                  CollapsibleSection(
+                    title: 'Źródło specyfikacji',
+                    subtitle: 'Dotknij, aby rozwinąć',
+                    children: [
+                      DataRow(
+                        label: 'Strona producenta',
+                        value: spec.manufacturerUrl,
+                        source: DataSource.inferred,
+                        detail:
+                            'dane producentów, $activeHardwareDbDescription',
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -3236,7 +3433,6 @@ class _HardwarePageState extends State<HardwarePage> {
                           label: e.key,
                           value: e.value,
                           source: DataSource.inferred,
-                          detail: 'odczytane ze strony producenta',
                         ),
                         const Divider(height: 1, color: navyBorder),
                       ]
@@ -3248,39 +3444,62 @@ class _HardwarePageState extends State<HardwarePage> {
                           style: TextStyle(fontSize: 15, height: 1.35),
                         ),
                       ),
-                    InkWell(
-                      onTap: () => _openUrl(_onlineSpec!.sourceUrl),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          'Źródło: ${_onlineSpec!.sourceName}\n${_onlineSpec!.sourceUrl}',
-                          style: const TextStyle(
-                            color: cyan,
-                            fontSize: 14,
-                            decoration: TextDecoration.underline,
-                            height: 1.35,
-                          ),
-                        ),
-                      ),
-                    ),
-                    for (final link in _onlineSpec!.links.where(
-                      (l) =>
-                          l != _onlineSpec!.sourceUrl && isManufacturerUrl(l),
-                    ))
-                      InkWell(
-                        onTap: () => _openUrl(link),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Text(
-                            link,
-                            style: const TextStyle(
-                              color: cyan,
-                              fontSize: 13,
-                              decoration: TextDecoration.underline,
+                    CollapsibleSection(
+                      title: 'Źródło specyfikacji online',
+                      subtitle: 'Dotknij, aby rozwinąć',
+                      children: [
+                        InkWell(
+                          onTap: () => _openUrl(_onlineSpec!.sourceUrl),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              'Źródło: ${_onlineSpec!.sourceName}\n${_onlineSpec!.sourceUrl}',
+                              style: const TextStyle(
+                                color: cyan,
+                                fontSize: 14,
+                                decoration: TextDecoration.underline,
+                                height: 1.35,
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                        for (final link in _onlineSpec!.links.where(
+                          (l) =>
+                              l != _onlineSpec!.sourceUrl &&
+                              isManufacturerUrl(l),
+                        ))
+                          InkWell(
+                            onTap: () => _openUrl(link),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Text(
+                                link,
+                                style: const TextStyle(
+                                  color: cyan,
+                                  fontSize: 13,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (_onlineDiagnostic != null &&
+                            _onlineDiagnostic!.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: SelectableText(
+                                'Wyszukiwanie online:\n$_onlineDiagnostic',
+                                style: const TextStyle(
+                                  color: muted,
+                                  fontSize: 13,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                     Row(
                       children: [
                         TextButton.icon(
@@ -3454,96 +3673,93 @@ class _HardwarePageState extends State<HardwarePage> {
               'OCR działa na telefonie, zdjęcie nie jest wysyłane do chmury.',
           style: const TextStyle(color: muted, fontSize: 13),
         ),
-        if (true) ...[
-          const SizedBox(height: 16),
-          const Text(
-            'Diagnostyka rozpoznania',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Bez hasła. Skopiuj i podeślij Mario, gdy model jest nieznany.',
-            style: TextStyle(color: muted, fontSize: 14, height: 1.35),
-          ),
-          const SizedBox(height: 10),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Sygnały z sieci i dopasowanie:',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 6),
-                  SelectableText(
-                    _recognitionDiagnostic(
-                      ident: ident,
-                      manufacturer: manufacturer,
-                      model: model,
-                      spec: spec,
-                      gatewayDevice: gatewayDevice,
-                    ),
-                    style: const TextStyle(fontSize: 13, height: 1.35),
-                  ),
-                  if (_loginDiagnostic != null) ...[
-                    const Divider(height: 20, color: navyBorder),
+        const SizedBox(height: 16),
+        CollapsibleSection(
+          title: 'Diagnostyka rozpoznania',
+          subtitle: 'Bez hasła. Dotknij, aby rozwinąć i skopiować',
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     const Text(
-                      'Logowanie do routera — próby i odpowiedzi panelu:',
+                      'Sygnały z sieci i dopasowanie:',
                       style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 6),
                     SelectableText(
-                      _loginDiagnostic!,
+                      _recognitionDiagnostic(
+                        ident: ident,
+                        manufacturer: manufacturer,
+                        model: model,
+                        spec: spec,
+                        gatewayDevice: gatewayDevice,
+                      ),
                       style: const TextStyle(fontSize: 13, height: 1.35),
                     ),
-                  ],
-                  if (_ocrDiagnostic != null) ...[
-                    if (_loginDiagnostic != null)
+                    if (_loginDiagnostic != null) ...[
                       const Divider(height: 20, color: navyBorder),
-                    const Text(
-                      'Tekst odczytany ze zdjęcia tabliczki (OCR):',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 6),
-                    SelectableText(
-                      _ocrDiagnostic!,
-                      style: const TextStyle(fontSize: 13, height: 1.35),
+                      const Text(
+                        'Logowanie do routera — próby i odpowiedzi panelu:',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      SelectableText(
+                        _loginDiagnostic!,
+                        style: const TextStyle(fontSize: 13, height: 1.35),
+                      ),
+                    ],
+                    if (_ocrDiagnostic != null) ...[
+                      if (_loginDiagnostic != null)
+                        const Divider(height: 20, color: navyBorder),
+                      const Text(
+                        'Tekst odczytany ze zdjęcia tabliczki (OCR):',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      SelectableText(
+                        _ocrDiagnostic!,
+                        style: const TextStyle(fontSize: 13, height: 1.35),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final text = [
+                          'Sygnały z sieci i dopasowanie:\n'
+                              '${_recognitionDiagnostic(ident: ident, manufacturer: manufacturer, model: model, spec: spec, gatewayDevice: gatewayDevice)}',
+                          if (_loginDiagnostic != null)
+                            'Logowanie do routera:\n$_loginDiagnostic',
+                          if (_ocrDiagnostic != null)
+                            'OCR tabliczki:\n$_ocrDiagnostic',
+                          if (_onlineDiagnostic != null &&
+                              _onlineDiagnostic!.isNotEmpty)
+                            'Wyszukiwanie online:\n$_onlineDiagnostic',
+                        ].join('\n\n');
+                        final messenger = ScaffoldMessenger.of(context);
+                        await Clipboard.setData(ClipboardData(text: text));
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Skopiowano diagnostykę. Wklej ją Mario w czacie.',
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_outlined),
+                      label: const Text('Kopiuj diagnostykę'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                      ),
                     ),
                   ],
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final text = [
-                        'Sygnały z sieci i dopasowanie:\n'
-                            '${_recognitionDiagnostic(ident: ident, manufacturer: manufacturer, model: model, spec: spec, gatewayDevice: gatewayDevice)}',
-                        if (_loginDiagnostic != null)
-                          'Logowanie do routera:\n$_loginDiagnostic',
-                        if (_ocrDiagnostic != null)
-                          'OCR tabliczki:\n$_ocrDiagnostic',
-                      ].join('\n\n');
-                      final messenger = ScaffoldMessenger.of(context);
-                      await Clipboard.setData(ClipboardData(text: text));
-                      messenger.showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Skopiowano diagnostykę. Wklej ją Mario w czacie.',
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.copy_outlined),
-                    label: const Text('Kopiuj diagnostykę'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
         if (_gatewayDevice == null) ...[
           const SizedBox(height: 10),
           const StageNote(
@@ -3658,118 +3874,69 @@ class _HardwarePageState extends State<HardwarePage> {
           ),
         Builder(
           builder: (context) {
-            final results = searchHardware(_manualQuery);
             final query = _manualQuery.trim();
-            if (query.isNotEmpty && results.isEmpty) {
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Modelu „$query” nie ma w bazie sprzętu '
-                        '(${activeHardwareDb.length} modeli).',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          height: 1.35,
-                        ),
+            final exact = query.isEmpty ? null : exactHardwareMatch(query);
+            final similar = query.isEmpty
+                ? searchHardware('')
+                : similarHardware(query);
+            if (query.isEmpty) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final candidate in similar.take(30))
+                    _modelTile(candidate),
+                  if (similar.length > 30)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text(
+                        'Pokazuję pierwsze 30 wyników — dopisz więcej '
+                        'znaków modelu i dotknij Szukaj.',
+                        style: TextStyle(color: muted, fontSize: 13),
                       ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Możesz pobrać specyfikację online ze strony '
-                        'producenta albo zapisać ten model ręcznie bez '
-                        'specyfikacji — pokaże się na karcie sprzętu.',
-                        style: TextStyle(color: muted, height: 1.35),
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: _onlineBusy
-                            ? null
-                            : () async {
-                                await _saveSearchedModel(query);
-                                if (!mounted) return;
-                                await _fetchOnline(
-                                  _manualManufacturer,
-                                  _manualModelText,
-                                );
-                              },
-                        icon: const Icon(Icons.cloud_download_outlined),
-                        label: const Text('Pobierz specyfikację online'),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
-                          backgroundColor: cyan,
-                          foregroundColor: const Color(0xFF04263B),
-                        ),
-                      ),
-                      if (_onlineStatus != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          _onlineBusy
-                              ? 'Pobieram specyfikację… $_onlineStatus'
-                              : _onlineStatus!,
-                          style: const TextStyle(fontSize: 15, height: 1.35),
-                        ),
-                      ],
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: () => _saveSearchedModel(query),
-                        icon: const Icon(Icons.save_outlined),
-                        label: const Text(
-                          'Zapisz ten model ręcznie bez specyfikacji',
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                    ),
+                ],
               );
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (query.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    _searchSubmitted
+                        ? 'Znaleziono w bazie: '
+                              '${(exact == null ? 0 : 1) + similar.length}'
+                        : 'Pasujące modele: '
+                              '${(exact == null ? 0 : 1) + similar.length}',
+                    style: const TextStyle(
+                      color: muted,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (exact != null) _modelTile(exact, exact: true),
+                if (exact == null)
+                  _manualModelCard(query, hasSimilar: similar.isNotEmpty),
+                if (similar.isNotEmpty) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(top: 10, bottom: 4),
                     child: Text(
-                      _searchSubmitted
-                          ? 'Znaleziono w bazie: ${results.length}'
-                          : 'Pasujące modele: ${results.length}',
-                      style: const TextStyle(
-                        color: muted,
-                        fontWeight: FontWeight.w700,
+                      'Podobne w bazie — tylko do wyboru:',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  for (final candidate in similar.take(30))
+                    _modelTile(candidate),
+                  if (similar.length > 30)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text(
+                        'Pokazuję pierwsze 30 podobnych — dopisz więcej '
+                        'znaków modelu i dotknij Szukaj.',
+                        style: TextStyle(color: muted, fontSize: 13),
                       ),
                     ),
-                  ),
-                for (final candidate in results.take(30))
-                  ListTile(
-                    dense: true,
-                    leading: Icon(
-                      savedSpec?.displayName == candidate.displayName
-                          ? Icons.check_circle
-                          : Icons.router_outlined,
-                      color: savedSpec?.displayName == candidate.displayName
-                          ? green
-                          : muted,
-                    ),
-                    title: Text(candidate.displayName),
-                    subtitle: Text(
-                      '${candidate.wifiGeneration} · ${candidate.bandsAndSpeeds}',
-                    ),
-                    onTap: () => _chooseManual(candidate),
-                  ),
-                if (results.length > 30)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 6),
-                    child: Text(
-                      'Pokazuję pierwsze 30 wyników — dopisz więcej '
-                      'znaków modelu i dotknij Szukaj.',
-                      style: TextStyle(color: muted, fontSize: 13),
-                    ),
-                  ),
+                ],
               ],
             );
           },

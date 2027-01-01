@@ -267,4 +267,77 @@ void main() {
     );
     expect(validatedOnlineSpec(cached), isNull);
   });
+
+  test('online: Google najpierw, potem tylko strona producenta', () async {
+    final seenHosts = <String>[];
+    final result = await fetchOnlineSpec(
+      manufacturer: 'ASUS',
+      model: 'RT-AX58U',
+      fetcher: (uri) async {
+        seenHosts.add(uri.host);
+        if (uri.host.contains('google')) {
+          return '<a href="/url?q=https%3A%2F%2Fpl.wikipedia.org%2Fwiki%2FASUS&sa=U">wiki</a>'
+              '<a href="/url?q=https%3A%2F%2Fwww.asus.com%2Fpl%2Fnetworking-iot-servers%2Fwifi-routers%2Fasus-wifi-routers%2Frt-ax58u%2Ftechspec%2F&sa=U">asus</a>';
+        }
+        if (uri.host.contains('asus.com')) {
+          return '<html><head><title>RT-AX58U | ASUS</title></head><body>'
+              'Wi-Fi 6 2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s '
+              '4x LAN 1 Gb/s Ethernet PoE: brak Zasilanie 12 V / 1,5 A'
+              '</body></html>';
+        }
+        return null;
+      },
+    );
+    expect(seenHosts.first, contains('google'));
+    expect(result.spec?.sourceUrl, contains('asus.com'));
+    expect(result.spec?.sourceUrl, contains('rt-ax58u'));
+    expect(result.links.any((l) => l.contains('wikipedia')), isFalse);
+    expect(result.diagnostic, contains('Google: odpowiedział'));
+    expect(result.diagnostic, contains('Wybrana strona producenta'));
+    expect(result.diagnostic, contains('"ASUS RT-AX58U" specyfikacja'));
+  });
+
+  test('online: Google zablokowany, zapasowa wyszukiwarka odpowiada', () async {
+    final result = await fetchOnlineSpec(
+      manufacturer: 'TP-Link',
+      model: 'Archer AX55',
+      fetcher: (uri) async {
+        if (uri.host.contains('google')) {
+          return '<html>Our systems have detected unusual traffic captcha</html>';
+        }
+        if (uri.host.contains('bing')) {
+          return '<a href="https://www.tp-link.com/pl/home-networking/wifi-router/archer-ax55/">x</a>';
+        }
+        if (uri.host.contains('tp-link.com')) {
+          return '<html><head><title>Archer AX55 | TP-Link</title></head><body>'
+              'Wi-Fi 6 2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s '
+              '4x LAN 1 Gb/s Ethernet</body></html>';
+        }
+        return null;
+      },
+    );
+    expect(result.spec?.sourceUrl, contains('archer-ax55'));
+    expect(result.diagnostic, contains('Google: zablokował'));
+    expect(result.diagnostic, contains('Bing: odpowiedział'));
+  });
+
+  test('online: strona podobnego modelu nie zastępuje wpisanego', () async {
+    final result = await fetchOnlineSpec(
+      manufacturer: 'ASUS',
+      model: 'RT-AX61U',
+      fetcher: (uri) async {
+        if (uri.host.contains('google') ||
+            uri.host.contains('bing') ||
+            uri.host.contains('duckduckgo')) {
+          return '<a href="https://www.asus.com/pl/networking/rt-ax58u/techspec/">x</a>';
+        }
+        return '<html><head><title>RT-AX58U | ASUS</title></head><body>'
+            'Wi-Fi 6 2,4 GHz do 574 Mb/s</body></html>';
+      },
+    );
+    expect(result.spec?.fields ?? const {}, isEmpty);
+    expect(result.links, ['https://asus.com/']);
+    expect(result.message, contains('dokładnie'));
+    expect(result.diagnostic, contains('Odrzucono stronę producenta'));
+  });
 }
