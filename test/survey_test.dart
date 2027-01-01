@@ -497,62 +497,125 @@ void main() {
       expect(point(room: 'Salon', note: 'przy TV').placeLabel, 'przy TV');
       expect(point(room: 'Salon').placeLabel, 'Salon');
       expect(point().placeLabel, 'Bez komentarza');
-      expect(quickPlaceSuggestions, contains('Salon przy TV'));
+      expect(
+        placeOptions,
+        containsAll(<String>[
+          'Salon',
+          'Salon przy TV',
+          'Kuchnia',
+          'Jadalnia',
+          'Sypialnia',
+          'Pokój dziecięcy',
+          'Łazienka',
+          'Toaleta',
+          'Przedpokój',
+          'Hol',
+          'Korytarz',
+          'Schody',
+          'Garderoba',
+          'Spiżarnia',
+          'Pralnia',
+          'Kotłownia',
+          'Garaż',
+          'Piwnica',
+          'Strych',
+          'Poddasze',
+          'Biuro',
+          'Gabinet',
+          'Pokój gościnny',
+          'Taras',
+          'Balkon',
+          'Ogród',
+          'Wejście',
+          'Przy routerze',
+          'Przy TV',
+          'Przy komputerze',
+          'Magazyn',
+          'Warsztat',
+          'Sala konferencyjna',
+          'Recepcja',
+          'Sklep',
+          'Zaplecze',
+        ]),
+      );
+      expect(
+        combinePlaceComment('Salon przy TV', 'za ścianą'),
+        'Salon przy TV, za ścianą',
+      );
+      expect(combinePlaceComment('Kuchnia', ''), 'Kuchnia');
+      expect(combinePlaceComment(null, 'przy oknie'), 'przy oknie');
+      final split = splitPlaceComment('Salon przy TV, za ścianą');
+      expect(split.place, 'Salon przy TV');
+      expect(split.comment, 'za ścianą');
     });
   });
 
-  testWidgets('radar: zapis odczytu z komentarzem miejsca', (tester) async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('pl.montersieci/network'),
-          (call) async => <String, Object?>{
-            'ssid': 'Klient',
-            'bssid': 'aa:bb:cc:dd:ee:01',
-            'rssiDbm': -58,
-            'frequencyMhz': 5180,
-            'linkSpeedMbps': 866,
-            'pingMs': 4.0,
-            'jitterMs': 1.0,
-            'lossPercent': 0.0,
-            'gateway': '192.168.1.1',
-            'dnsServers': ['192.168.1.1'],
-          },
-        );
-    tester.view.physicalSize = const Size(900, 3000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final survey = Survey(
-      id: 's-radar',
-      client: 'Test',
-      createdAt: DateTime(2027, 1, 2),
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: SurveyDetailPage(
-          survey: survey,
-          network: null,
-          onChanged: (_) {},
-          onRefreshNetwork: () async {},
-          onShowScore: (_) {},
+  testWidgets(
+    'radar: lista pomieszczen, zapis z komentarzem, bez ping/utraty',
+    (tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('pl.montersieci/network'),
+            (call) async => <String, Object?>{
+              'ssid': 'Klient',
+              'bssid': 'aa:bb:cc:dd:ee:01',
+              'rssiDbm': -58,
+              'frequencyMhz': 5180,
+              'linkSpeedMbps': 866,
+              'pingMs': 4.0,
+              'jitterMs': 1.0,
+              'lossPercent': 0.0,
+              'gateway': '192.168.1.1',
+              'dnsServers': ['192.168.1.1'],
+            },
+          );
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final survey = Survey(
+        id: 's-radar',
+        client: 'Test',
+        createdAt: DateTime(2027, 1, 2),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SurveyDetailPage(
+            survey: survey,
+            network: null,
+            onChanged: (_) {},
+            onRefreshNetwork: () async {},
+            onShowScore: (_) {},
+          ),
         ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('Radar zasięgu'), findsOneWidget);
-    expect(find.textContaining('-58'), findsWidgets);
-    expect(find.text('Zapisz odczyt'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).first, 'salon przy TV');
-    await tester.tap(find.text('Zapisz odczyt'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(tester.takeException(), isNull);
-    expect(survey.points.single.rssiDbm, -58);
-    expect(survey.points.single.placeLabel, 'salon przy TV');
-    expect(survey.points.single.band, '5 GHz');
-    expect(survey.points.single.channel, 36);
-    expect(find.textContaining('Zapisane odczyty (1)'), findsOneWidget);
-    expect(find.textContaining('salon przy TV'), findsWidgets);
-    await tester.pumpWidget(const SizedBox());
-  });
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Radar zasięgu'), findsOneWidget);
+      expect(find.textContaining('-58'), findsWidgets);
+      expect(find.text('Zapisz odczyt'), findsOneWidget);
+      // Pod paskiem nie ma ping ani utraty (zostają w zapisanym odczycie).
+      expect(find.textContaining('ping '), findsNothing);
+      expect(find.textContaining('utrata'), findsNothing);
+      expect(find.textContaining('jitter'), findsNothing);
+      // Lista rozwijalna pomieszczeń: wybór jednym dotknięciem.
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Salon przy TV').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Salon przy TV'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'za ścianą');
+      await tester.tap(find.text('Zapisz odczyt'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+      expect(survey.points.single.rssiDbm, -58);
+      expect(survey.points.single.placeLabel, 'Salon przy TV, za ścianą');
+      expect(survey.points.single.pingMs, 4);
+      expect(survey.points.single.band, '5 GHz');
+      expect(survey.points.single.channel, 36);
+      expect(find.textContaining('Zapisane odczyty (1)'), findsOneWidget);
+      expect(find.textContaining('Salon przy TV, za ścianą'), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

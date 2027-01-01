@@ -605,22 +605,81 @@ RoomResult roomResult(String roomName, List<MeasurePoint> points) {
 
 // --- Radar zasięgu: odczyty z komentarzem miejsca ---
 
-/// Szybkie miejsca do wyboru jednym dotknięciem; własny komentarz
-/// monter wpisuje w polu obok.
-const quickPlaceSuggestions = <String>[
+/// Wszystkie typowe pomieszczenia i miejsca do wyboru z listy
+/// rozwijalnej przy zapisie odczytu radaru. Własny komentarz monter
+/// może dopisać obok, np. „za ścianą”.
+const placeOptions = <String>[
   'Salon',
   'Salon przy TV',
   'Kuchnia',
+  'Jadalnia',
   'Sypialnia',
+  'Pokój dziecięcy',
+  'Pokój gościnny',
   'Łazienka',
+  'Toaleta',
+  'Przedpokój',
+  'Hol',
   'Korytarz',
-  'Biuro',
-  'Pokój dziecka',
-  'Taras',
+  'Schody',
+  'Garderoba',
+  'Spiżarnia',
+  'Pralnia',
+  'Kotłownia',
   'Garaż',
+  'Piwnica',
+  'Strych',
+  'Poddasze',
+  'Biuro',
+  'Gabinet',
+  'Taras',
+  'Balkon',
+  'Ogród',
+  'Wejście',
   'Przy routerze',
+  'Przy TV',
+  'Przy komputerze',
+  'Magazyn',
+  'Warsztat',
+  'Sala konferencyjna',
+  'Recepcja',
+  'Sklep',
+  'Zaplecze',
   'Najdalszy kąt',
+  'Inne miejsce',
 ];
+
+/// Łączy pomieszczenie z listy rozwijalnej z własnym komentarzem,
+/// np. „Salon przy TV” + „za ścianą” → „Salon przy TV, za ścianą”.
+/// Komentarz, który już zawiera wybrane miejsce, zostaje bez zmian.
+String? combinePlaceComment(String? place, String? comment) {
+  final selected = place?.trim();
+  final own = comment?.trim();
+  final hasPlace = selected != null && selected.isNotEmpty;
+  final hasComment = own != null && own.isNotEmpty;
+  if (!hasPlace) return hasComment ? own : null;
+  if (!hasComment) return selected;
+  if (own.toLowerCase().startsWith(selected.toLowerCase())) return own;
+  return '$selected, $own';
+}
+
+/// Rozdziela zapisane miejsce na pomieszczenie z listy i własny
+/// komentarz, żeby edycja odczytu pokazała oba pola tak, jak przy
+/// zapisie. Najdłuższe pasujące pomieszczenie wygrywa (np. „Salon
+/// przy TV” przed „Salon”).
+({String? place, String comment}) splitPlaceComment(String? saved) {
+  final text = saved?.trim() ?? '';
+  if (text.isEmpty) return (place: null, comment: '');
+  final options = [...placeOptions]
+    ..sort((a, b) => b.length.compareTo(a.length));
+  for (final option in options) {
+    if (text == option) return (place: option, comment: '');
+    if (text.startsWith('$option, ')) {
+      return (place: option, comment: text.substring(option.length + 2));
+    }
+  }
+  return (place: null, comment: text);
+}
 
 /// Jakość słownie dla radaru (progi jak legenda: -60/-75 dBm).
 String signalQualityLabel(int rssiDbm) => switch (rssiClass(rssiDbm)) {

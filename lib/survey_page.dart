@@ -11,7 +11,7 @@ import 'network_info.dart';
 import 'score.dart';
 import 'survey.dart';
 
-// Ekran Pomiar (próba 3.2027): radar zasięgu w czasie rzeczywistym.
+// Ekran Pomiar (próba 4.2027): radar zasięgu w czasie rzeczywistym.
 // Monter trzyma telefon, widzi bieżący odczyt, dotyka „Zapisz odczyt”
 // i może dopisać komentarz miejsca. Bez rysowania pomieszczeń; stary
 // plan/mapa cieplna/mesh/sąsiednie sieci są opcjonalne, schowane niżej.
@@ -69,6 +69,39 @@ class SurveyStore {
     await LocalStore.set(
       _key,
       jsonEncode(surveys.map((s) => s.toJson()).toList()),
+    );
+  }
+}
+
+/// Lista rozwijalna wszystkich pomieszczeń/miejsc przy zapisie odczytu.
+/// Wybrana wartość jest widoczna przed zapisem; własny komentarz
+/// monter dopisuje w polu obok.
+class _PlaceDropdown extends StatelessWidget {
+  const _PlaceDropdown({required this.value, required this.onChanged});
+
+  final String? value;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return DropdownButtonFormField<String>(
+      key: ValueKey<String?>(value),
+      initialValue: value,
+      isExpanded: true,
+      menuMaxHeight: 420,
+      decoration: const InputDecoration(
+        labelText: 'Pomieszczenie / miejsce',
+        hintText: 'Wybierz z listy',
+        border: OutlineInputBorder(),
+      ),
+      items: [
+        for (final place in placeOptions)
+          DropdownMenuItem<String>(
+            value: place,
+            child: Text(place, style: const TextStyle(fontSize: 17)),
+          ),
+      ],
+      onChanged: onChanged,
     );
   }
 }
@@ -421,9 +454,9 @@ class _PointDetailDialog extends StatefulWidget {
 }
 
 class _PointDetailDialogState extends State<_PointDetailDialog> {
-  late final _noteController = TextEditingController(
-    text: widget.point.note ?? '',
-  );
+  late final _split = splitPlaceComment(widget.point.note);
+  late String? _place = _split.place;
+  late final _noteController = TextEditingController(text: _split.comment);
 
   @override
   void dispose() {
@@ -466,11 +499,17 @@ class _PointDetailDialogState extends State<_PointDetailDialog> {
               Text('DNS: ${p.dnsServers.join(', ')}'),
             if (p.security != null) Text('Zabezpieczenia: ${p.security}'),
             const SizedBox(height: 12),
+            _PlaceDropdown(
+              value: _place,
+              onChanged: (value) => setState(() => _place = value),
+            ),
+            const SizedBox(height: 10),
             TextField(
               controller: _noteController,
               decoration: const InputDecoration(
-                labelText: 'Komentarz / miejsce',
-                hintText: 'np. salon przy TV',
+                labelText: 'Własny komentarz (opcjonalnie)',
+                hintText: 'np. za ścianą',
+                border: OutlineInputBorder(),
               ),
               maxLines: 2,
             ),
@@ -489,7 +528,7 @@ class _PointDetailDialogState extends State<_PointDetailDialog> {
         FilledButton(
           onPressed: () => Navigator.pop(context, (
             action: 'save',
-            note: _noteController.text.trim(),
+            note: combinePlaceComment(_place, _noteController.text) ?? '',
           )),
           child: const Text('Zapisz komentarz'),
         ),
@@ -533,6 +572,7 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
   bool _liveBusy = false;
   DateTime? _lastLiveAt;
   final _commentController = TextEditingController();
+  String? _selectedPlace;
 
   Survey get survey => widget.survey;
 
@@ -692,12 +732,13 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
   }
 
   /// Zapisuje odczyt dokładnie taki, jaki radar pokazuje teraz,
-  /// z komentarzem miejsca z pola (albo szybkiej podpowiedzi).
+  /// z pomieszczeniem z listy rozwijalnej i własnym komentarzem.
   Future<void> _saveReading() async {
-    final comment = _commentController.text.trim();
-    await _addPoint(comment: comment.isEmpty ? null : comment);
+    final place = combinePlaceComment(_selectedPlace, _commentController.text);
+    await _addPoint(comment: place);
     if (!mounted) return;
     _commentController.clear();
+    _selectedPlace = null;
     setState(() {});
   }
 
@@ -937,7 +978,8 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
                   'średni, poniżej -75 martwa strefa. Pasek pokazuje '
                   'skalę od -90 (pusty) do -30 dBm (pełny). W miejscu, '
                   'które chcesz zapisać, dotknij „Zapisz odczyt”. '
-                  'Komentarz miejsca możesz wpisać przed zapisem albo '
+                  'Pomieszczenie wybierz z listy rozwijalnej, a własny '
+                  'komentarz możesz dopisać przed zapisem albo '
                   'dodać później, dotykając odczyt na liście. Na '
                   'iPhonie system nie udostępnia dBm, pasma ani kanału, '
                   'więc radar pokazuje jakość połączenia z ping/jitter/'
@@ -1057,44 +1099,25 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
                 if (net?.band != null) 'Pasmo ${net!.band}',
                 if (net?.channel != null) 'kanał ${net!.channel}',
                 if (net?.linkSpeedMbps != null) '${net!.linkSpeedMbps} Mb/s',
-                if (net?.pingMs != null)
-                  'ping ${net!.pingMs!.toStringAsFixed(0)} ms',
-                if (net?.jitterMs != null)
-                  'jitter ${net!.jitterMs!.toStringAsFixed(0)} ms',
-                if (net?.lossPercent != null)
-                  'utrata ${net!.lossPercent!.toStringAsFixed(0)}%',
                 if (net?.bssid != null)
                   'węzeł/BSSID ${bssidSuffix(net!.bssid!)}',
               ].join(' · '),
               style: const TextStyle(color: _muted, fontSize: 15),
             ),
             const SizedBox(height: 14),
+            _PlaceDropdown(
+              value: _selectedPlace,
+              onChanged: (value) => setState(() => _selectedPlace = value),
+            ),
+            const SizedBox(height: 10),
             TextField(
               controller: _commentController,
               textInputAction: TextInputAction.done,
               decoration: const InputDecoration(
-                labelText: 'Komentarz / co to za miejsce (opcjonalnie)',
-                hintText: 'np. salon przy TV',
+                labelText: 'Własny komentarz (opcjonalnie)',
+                hintText: 'np. za ścianą',
                 border: OutlineInputBorder(),
               ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final place in quickPlaceSuggestions)
-                  ActionChip(
-                    label: Text(place),
-                    onPressed: () {
-                      _commentController.text = place;
-                      _commentController.selection = TextSelection.collapsed(
-                        offset: place.length,
-                      );
-                      setState(() {});
-                    },
-                  ),
-              ],
             ),
             const SizedBox(height: 14),
             FilledButton.icon(
