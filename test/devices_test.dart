@@ -200,8 +200,10 @@ void main() {
     });
     test('wyszukiwarka modeli', () {
       expect(searchHardware('deco').length, greaterThanOrEqualTo(2));
-      expect(searchHardware('').length,
-          hardwareDb.where((e) => !e.isFirmware).length);
+      expect(
+        searchHardware('').length,
+        hardwareDb.where((e) => !e.isFirmware).length,
+      );
     });
   });
 
@@ -275,12 +277,39 @@ void main() {
         ...nameEntry('KOMPUTER-DAMIAN', 0x20, 0x0400),
       ];
       final data = <int>[
-        0x4d, 0x53, 0x85, 0x00, 0x00, 0x01, 0x00, 0x01, 0, 0, 0, 0,
-        0x20, ...'CKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'.codeUnits, 0x00,
-        0x00, 0x21, 0x00, 0x01,
-        0xc0, 0x0c, 0x00, 0x21, 0x00, 0x01, 0, 0, 0, 0,
-        0x00, 1 + names.length,
-        3, ...names,
+        0x4d,
+        0x53,
+        0x85,
+        0x00,
+        0x00,
+        0x01,
+        0x00,
+        0x01,
+        0,
+        0,
+        0,
+        0,
+        0x20,
+        ...'CKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'.codeUnits,
+        0x00,
+        0x00,
+        0x21,
+        0x00,
+        0x01,
+        0xc0,
+        0x0c,
+        0x00,
+        0x21,
+        0x00,
+        0x01,
+        0,
+        0,
+        0,
+        0,
+        0x00,
+        1 + names.length,
+        3,
+        ...names,
       ];
       expect(parseNetbiosResponse(data), 'KOMPUTER-DAMIAN');
     });
@@ -304,7 +333,8 @@ void main() {
     });
   });
   group('OpenWrt LuCI: firmware osobno od modelu', () {
-    const luciLogin = '<html><head><title>OpenWrt - LuCI</title>'
+    const luciLogin =
+        '<html><head><title>OpenWrt - LuCI</title>'
         '<link rel="stylesheet" href="/luci-static/bootstrap/cascade.css">'
         '</head><body><form action="/cgi-bin/luci/" method="post">'
         'Authorization Required</form>'
@@ -432,5 +462,40 @@ void main() {
     expect(d.summary, contains('192.168.68.0/24'));
     expect(d.summary, contains('ping 5'));
     expect(d.copyText, contains('Diagnostyka skanu'));
+  });
+
+  group('laczenie wynikow skanu', () {
+    test('urzadzenie z jednej metody zostaje na liscie', () {
+      final byIp = <String, NetworkDevice>{
+        '192.168.1.10': NetworkDevice(ip: '192.168.1.10')
+          ..detectionBasis.add('wpis ARP po skanie'),
+        '192.168.1.11': NetworkDevice(ip: '192.168.1.11')
+          ..detectionBasis.add('UDP 53'),
+        '192.168.1.12': NetworkDevice(ip: '192.168.1.12')
+          ..responds = true
+          ..detectionBasis.add('porty TCP'),
+        '192.168.1.13': NetworkDevice(ip: '192.168.1.13'),
+      };
+      final found = foundDevicesFrom(byIp);
+      expect(found.map((d) => d.ip), [
+        '192.168.1.10',
+        '192.168.1.11',
+        '192.168.1.12',
+      ]);
+      expect(isFoundDevice(byIp['192.168.1.13']!), isFalse);
+    });
+
+    test('diagnostyka pokazuje liczbe urzadzen i zakres', () {
+      const d = ScanDiagnostics(
+        range: '192.168.68.0/24',
+        foundDevices: 9,
+        udpResponses: 4,
+        llmnrResponses: 1,
+      );
+      expect(d.summary, contains('192.168.68.0/24'));
+      expect(d.summary, contains('znalezione urządzenia: 9'));
+      expect(d.summary, contains('UDP 4'));
+      expect(d.summary, contains('LLMNR 1'));
+    });
   });
 }

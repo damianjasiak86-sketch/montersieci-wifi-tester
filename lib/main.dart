@@ -266,8 +266,7 @@ class _HomeShellState extends State<HomeShell> {
     if (!mounted) return;
     // Zmiana sieci/routera unieważnia wynik skanu z poprzedniej sieci:
     // ten sam adres bramy u innego klienta to inny router.
-    final identityChanged =
-        scanNetworkKeyOf(_network) != scanNetworkKeyOf(net);
+    final identityChanged = scanNetworkKeyOf(_network) != scanNetworkKeyOf(net);
     setState(() {
       _network = net;
       _loading = false;
@@ -1418,7 +1417,14 @@ class _DevicesPageState extends State<DevicesPage> {
           d.classification.type.label.toLowerCase().contains(q) ||
           (d.hostname?.toLowerCase().contains(q) ?? false) ||
           (d.manufacturer?.toLowerCase().contains(q) ?? false) ||
-          (d.modelName?.toLowerCase().contains(q) ?? false);
+          (d.modelName?.toLowerCase().contains(q) ?? false) ||
+          (d.friendlyName?.toLowerCase().contains(q) ?? false) ||
+          (d.netbiosName?.toLowerCase().contains(q) ?? false) ||
+          (d.customName?.toLowerCase().contains(q) ?? false) ||
+          (d.macAddress?.toLowerCase().contains(q) ?? false) ||
+          d.detectionBasis.any((b) => b.toLowerCase().contains(q)) ||
+          d.services.any((b) => b.toLowerCase().contains(q)) ||
+          d.openPorts.any((port) => '$port'.contains(q));
     }).toList();
   }
 
@@ -1440,9 +1446,11 @@ class _DevicesPageState extends State<DevicesPage> {
           const Text(
             'Urządzenia widoczne z telefonu montera w tej podsieci. '
             'Skan sprawdza ping, tabelę ARP, NetBIOS, SSDP/UPnP, mDNS, '
-            'WS-Discovery i porty TCP, więc komputer bez otwartych portów '
-            'też powinien się pokazać jako obecny w sieci. Uśpione albo '
-            'w innej podsieci/VLAN mogą się nie pokazać — brak na liście '
+            'WS-Discovery, UDP, LLMNR i porty TCP (z drugą wolniejszą próbą), '
+            'więc komputer bez otwartych portów '
+            'też powinien się pokazać jako obecny w sieci. Uśpione, z firewallem, '
+            'przy izolacji klientów, w sieci gościnnej albo w innej '
+            'podsieci/VLAN mogą się nie pokazać — brak na liście '
             'nie dowodzi, że ich nie ma.',
             style: TextStyle(color: muted, fontSize: 14),
           ),
@@ -2691,7 +2699,10 @@ class _HardwarePageState extends State<HardwarePage> {
     final spec = result.spec;
     if (spec == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result.message), duration: const Duration(seconds: 8)),
+        SnackBar(
+          content: Text(result.message),
+          duration: const Duration(seconds: 8),
+        ),
       );
       return;
     }
@@ -3138,13 +3149,18 @@ class _HardwarePageState extends State<HardwarePage> {
                               child: SizedBox(
                                 width: 18,
                                 height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               ),
                             ),
                           Expanded(
                             child: Text(
                               _onlineStatus!,
-                              style: const TextStyle(fontSize: 15, height: 1.35),
+                              style: const TextStyle(
+                                fontSize: 15,
+                                height: 1.35,
+                              ),
                             ),
                           ),
                         ],
@@ -3197,7 +3213,8 @@ class _HardwarePageState extends State<HardwarePage> {
                       ),
                     ),
                     for (final link in _onlineSpec!.links.where(
-                      (l) => l != _onlineSpec!.sourceUrl,
+                      (l) =>
+                          l != _onlineSpec!.sourceUrl && isManufacturerUrl(l),
                     ))
                       InkWell(
                         onTap: () => _openUrl(link),

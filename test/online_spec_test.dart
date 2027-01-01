@@ -157,7 +157,7 @@ void main() {
       isTrue,
     );
   });
-test('pobieranie online bez internetu daje komunikat, nie cisze', () async {
+  test('pobieranie online bez internetu daje komunikat, nie cisze', () async {
     final result = await fetchOnlineSpec(
       manufacturer: 'Cisco',
       model: 'RV340',
@@ -180,5 +180,91 @@ test('pobieranie online bez internetu daje komunikat, nie cisze', () async {
     );
     expect(result.message, isNotEmpty);
     expect(result.spec?.fields ?? const {}, isEmpty);
+  });
+
+  test('online tylko producent: Wikipedia i Komputer Swiat odrzucane', () {
+    const html =
+        '<a href="https://pl.wikipedia.org/wiki/TP-Link">wiki</a>'
+        '<a href="https://www.komputerswiat.pl/artykuly/router">ks</a>'
+        '<a href="https://example.com/archer-ax55">sklep</a>'
+        '<a href="https://www.tp-link.com/pl/home-networking/wifi-router/archer-ax55/">producent</a>'
+        '<a href="https://www.asus.com/pl/networking/rt-ax58u/">inny</a>';
+    final links = extractSearchLinks(
+      html,
+      manufacturer: 'TP-Link',
+      model: 'Archer AX55',
+    );
+    expect(links, [
+      'https://www.tp-link.com/pl/home-networking/wifi-router/archer-ax55/',
+    ]);
+    expect(
+      isManufacturerUrl(
+        'https://pl.wikipedia.org/wiki/TP-Link',
+        manufacturer: 'TP-Link',
+        model: 'Archer AX55',
+      ),
+      isFalse,
+    );
+    expect(
+      parseSpecPage(
+        '<html><head><title>Archer AX55</title></head><body>Wi-Fi 6 2,4 GHz 574 Mb/s</body></html>',
+        manufacturer: 'TP-Link',
+        model: 'Archer AX55',
+        sourceUrl: 'https://pl.wikipedia.org/wiki/Archer_AX55',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('online brak producenta: komunikat bez linkow posrednich', () async {
+    final result = await fetchOnlineSpec(
+      manufacturer: 'NieznanaMarkaXYZ',
+      model: 'ModelXYZ123',
+      fetcher: (_) async =>
+          '<a href="https://pl.wikipedia.org/wiki/ModelXYZ123">wiki</a>',
+    );
+    expect(result.spec, isNull);
+    expect(result.links, isEmpty);
+    expect(
+      result.message,
+      contains('Nie znaleziono specyfikacji na stronie producenta'),
+    );
+  });
+
+  test(
+    'online wyniki tylko posrednie: tylko oficjalna strona producenta',
+    () async {
+      final result = await fetchOnlineSpec(
+        manufacturer: 'TP-Link',
+        model: 'Archer AX55',
+        fetcher: (uri) async {
+          if (uri.host.contains('duckduckgo') || uri.host.contains('bing')) {
+            return '<a href="https://pl.wikipedia.org/wiki/TP-Link">wiki</a>'
+                '<a href="https://www.komputerswiat.pl/router">ks</a>';
+          }
+          return null;
+        },
+      );
+      expect(result.links, ['https://tp-link.com/']);
+      expect(result.links.any((l) => l.contains('wikipedia')), isFalse);
+      expect(result.links.any((l) => l.contains('komputerswiat')), isFalse);
+      expect(
+        result.message,
+        contains('Nie znaleziono specyfikacji na stronie producenta'),
+      );
+    },
+  );
+
+  test('cache z Wikipedii jest odrzucany', () {
+    const cached = OnlineSpec(
+      manufacturer: 'TP-Link',
+      model: 'Archer AX55',
+      sourceUrl: 'https://pl.wikipedia.org/wiki/Archer_AX55',
+      sourceName: 'Archer AX55 - Wikipedia',
+      fetchedAt: '2027-01-01',
+      fields: {'Generacja WiFi': 'WiFi 6'},
+      links: ['https://pl.wikipedia.org/wiki/Archer_AX55'],
+    );
+    expect(validatedOnlineSpec(cached), isNull);
   });
 }

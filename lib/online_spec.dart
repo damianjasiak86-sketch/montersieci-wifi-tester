@@ -12,37 +12,139 @@ import 'dart:io';
 
 import 'hardware_db.dart';
 
-/// Domeny producentów preferowane w wynikach wyszukiwania.
+/// Oficjalne domeny producentów. Specyfikacja online i linki mogą
+/// pochodzić wyłącznie z domeny producenta rozpoznanego modelu.
+/// Wikipedia, sklepy, porównywarki, fora i recenzje są odrzucane
+/// całkowicie — wyszukiwarka służy tylko do znalezienia strony producenta.
 const manufacturerDomains = [
+  'tp-link.com',
+  'asus.com',
   'cisco.com',
   'meraki.com',
+  'netgear.com',
+  'dlink.com',
+  'linksys.com',
+  'mercusys.com',
+  'mi.com',
+  'xiaomi.com',
+  'huawei.com',
+  'avm.de',
+  'fritz.com',
+  'mikrotik.com',
+  'ui.com',
   'arubanetworks.com',
+  'hpe.com',
   'ruckusnetworks.com',
+  'commscope.com',
   'fortinet.com',
   'sophos.com',
+  'zyxel.com',
+  'tenda.com',
+  'tendacn.com',
+  'gl-inet.com',
+  'synology.com',
+  'keenetic.com',
   'teltonika-networks.com',
   'grandstream.com',
   'ruijienetworks.com',
   'reyee.com',
-  'tp-link.com',
-  'asus.com',
-  'avm.de',
-  'netgear.com',
-  'mi.com',
-  'xiaomi.com',
-  'huawei.com',
-  'mercusys.com',
-  'tendacn.com',
-  'ui.com',
-  'mikrotik.com',
-  'dlink.com',
-  'linksys.com',
-  'gl-inet.com',
-  'zyxel.com',
+  'cambiumnetworks.com',
+  'engeniustech.com',
+  'edimax.com',
+  'totolink.net',
+  'trendnet.com',
+  'qnap.com',
+  'sonicwall.com',
+  'watchguard.com',
+  'checkpoint.com',
+  'peplink.com',
   'cudy.com',
-  'keenetic.com',
-  'synology.com',
+  'alta.inc',
 ];
+
+/// Domeny przypisane do producenta (klucz: znormalizowana nazwa marki).
+const manufacturerDomainsByBrand = <String, List<String>>{
+  'tplink': ['tp-link.com'],
+  'tplinkdeco': ['tp-link.com'],
+  'deco': ['tp-link.com'],
+  'asus': ['asus.com'],
+  'cisco': ['cisco.com', 'meraki.com'],
+  'ciscomeraki': ['meraki.com', 'cisco.com'],
+  'meraki': ['meraki.com', 'cisco.com'],
+  'netgear': ['netgear.com'],
+  'dlink': ['dlink.com'],
+  'linksys': ['linksys.com'],
+  'mercusys': ['mercusys.com'],
+  'xiaomi': ['mi.com', 'xiaomi.com'],
+  'redmi': ['mi.com', 'xiaomi.com'],
+  'huawei': ['huawei.com'],
+  'avm': ['avm.de', 'fritz.com'],
+  'fritz': ['avm.de', 'fritz.com'],
+  'fritzbox': ['avm.de', 'fritz.com'],
+  'mikrotik': ['mikrotik.com'],
+  'ubiquiti': ['ui.com'],
+  'unifi': ['ui.com'],
+  'aruba': ['arubanetworks.com', 'hpe.com'],
+  'hpe': ['hpe.com', 'arubanetworks.com'],
+  'ruckus': ['ruckusnetworks.com', 'commscope.com'],
+  'commscope': ['commscope.com', 'ruckusnetworks.com'],
+  'fortinet': ['fortinet.com'],
+  'sophos': ['sophos.com'],
+  'zyxel': ['zyxel.com'],
+  'tenda': ['tenda.com', 'tendacn.com'],
+  'glinet': ['gl-inet.com'],
+  'synology': ['synology.com'],
+  'keenetic': ['keenetic.com'],
+  'teltonika': ['teltonika-networks.com'],
+  'grandstream': ['grandstream.com'],
+  'ruijie': ['ruijienetworks.com', 'reyee.com'],
+  'reyee': ['reyee.com', 'ruijienetworks.com'],
+  'cambium': ['cambiumnetworks.com'],
+  'engenius': ['engeniustech.com'],
+  'edimax': ['edimax.com'],
+  'totolink': ['totolink.net'],
+  'trendnet': ['trendnet.com'],
+  'qnap': ['qnap.com'],
+  'sonicwall': ['sonicwall.com'],
+  'watchguard': ['watchguard.com'],
+  'checkpoint': ['checkpoint.com'],
+  'peplink': ['peplink.com'],
+  'cudy': ['cudy.com'],
+  'alta': ['alta.inc'],
+  'altalabs': ['alta.inc'],
+};
+
+String _brandKey(String value) =>
+    value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+/// Oficjalne domeny producenta rozpoznanego modelu. Pusta lista, gdy
+/// producenta nie da się ustalić — wtedy nie pokazujemy żadnych linków
+/// pośrednich, tylko komunikat o braku specyfikacji producenta.
+List<String> manufacturerDomainsFor({
+  String manufacturer = '',
+  String model = '',
+}) {
+  final direct = manufacturerDomainsByBrand[_brandKey(manufacturer)];
+  if (direct != null) return direct;
+  final known = matchHardware('$manufacturer $model');
+  if (known != null) {
+    final byKnown = manufacturerDomainsByBrand[_brandKey(known.manufacturer)];
+    if (byKnown != null) return byKnown;
+  }
+  final inferred = matchManufacturer('$manufacturer $model');
+  if (inferred != null) {
+    final byInferred = manufacturerDomainsByBrand[_brandKey(inferred)];
+    if (byInferred != null) return byInferred;
+  }
+  // Marka wpisana w nazwie modelu, np. „Cisco RV340”.
+  final modelKey = _brandKey(model);
+  for (final entry in manufacturerDomainsByBrand.entries) {
+    if (entry.key.length >= 4 && modelKey.startsWith(entry.key)) {
+      return entry.value;
+    }
+  }
+  return const [];
+}
 
 class OnlineSpec {
   const OnlineSpec({
@@ -97,7 +199,11 @@ class OnlineSpec {
 /// Wynik pobrania specyfikacji online: zawsze z komunikatem dla montera.
 /// Żadnego cichego „nic się nie dzieje” po kliknięciu Pobierz.
 class OnlineSpecResult {
-  const OnlineSpecResult({this.spec, required this.message, this.links = const []});
+  const OnlineSpecResult({
+    this.spec,
+    required this.message,
+    this.links = const [],
+  });
   final OnlineSpec? spec;
   final String message;
   final List<String> links;
@@ -112,12 +218,25 @@ String onlineSpecCacheKey(String manufacturer, String model) {
     RegExp(r'[^a-z0-9]'),
     '',
   );
-  return 'onlineSpecV2:$norm';
+  return 'onlineSpecV3:$norm';
 }
 
-bool isManufacturerUrl(String url) {
+bool isManufacturerUrl(
+  String url, {
+  String manufacturer = '',
+  String model = '',
+}) {
   final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
-  return manufacturerDomains.any((d) => host == d || host.endsWith('.$d'));
+  if (host.isEmpty) return false;
+  final specific = manufacturerDomainsFor(
+    manufacturer: manufacturer,
+    model: model,
+  );
+  final domains = (manufacturer.isEmpty && model.isEmpty)
+      ? manufacturerDomains
+      : specific;
+  if (domains.isEmpty) return false;
+  return domains.any((d) => host == d || host.endsWith('.$d'));
 }
 
 String _normModel(String s) =>
@@ -260,14 +379,29 @@ Map<String, String> validateSpecFields(
 /// Zwraca null, gdy cache pochodzi z ogólnej strony producenta albo po
 /// walidacji nie zostaje nic wiarygodnego — taki cache ma zniknąć.
 OnlineSpec? validatedOnlineSpec(OnlineSpec spec) {
-  final links = spec.links.where((l) => !isGenericManufacturerPage(l)).toList();
+  final links = spec.links
+      .where(
+        (l) =>
+            isManufacturerUrl(
+              l,
+              manufacturer: spec.manufacturer,
+              model: spec.model,
+            ) &&
+            !isGenericManufacturerPage(l),
+      )
+      .toList();
   if (spec.hasFields &&
-      !pageMatchesModel(
-        url: spec.sourceUrl,
-        title: spec.sourceName,
-        manufacturer: spec.manufacturer,
-        model: spec.model,
-      )) {
+      (!isManufacturerUrl(
+            spec.sourceUrl,
+            manufacturer: spec.manufacturer,
+            model: spec.model,
+          ) ||
+          !pageMatchesModel(
+            url: spec.sourceUrl,
+            title: spec.sourceName,
+            manufacturer: spec.manufacturer,
+            model: spec.model,
+          ))) {
     return links.isEmpty
         ? null
         : OnlineSpec(
@@ -300,7 +434,11 @@ OnlineSpec? validatedOnlineSpec(OnlineSpec spec) {
 
 /// Wyciąga linki wyników z HTML wyszukiwarki (DuckDuckGo html / Bing).
 /// Preferuje domeny producentów i strony wyglądające na specyfikację.
-List<String> extractSearchLinks(String html, {String model = ''}) {
+List<String> extractSearchLinks(
+  String html, {
+  String model = '',
+  String manufacturer = '',
+}) {
   final urls = <String>{};
   final hrefRe = RegExp(r'href="([^"]+)"', caseSensitive: false);
   for (final m in hrefRe.allMatches(html)) {
@@ -318,12 +456,19 @@ List<String> extractSearchLinks(String html, {String model = ''}) {
         host.contains('google.')) {
       continue;
     }
+    // Tylko oficjalna domena producenta tego modelu. Wikipedia, sklepy,
+    // porównywarki, fora i recenzje nie są źródłem ani linkiem.
+    if (!isManufacturerUrl(href, manufacturer: manufacturer, model: model)) {
+      continue;
+    }
     urls.add(href);
   }
   final list = urls.toList();
   int score(String u) {
     var s = 0;
-    if (isManufacturerUrl(u)) s += 100;
+    if (isManufacturerUrl(u, manufacturer: manufacturer, model: model)) {
+      s += 100;
+    }
     final lower = u.toLowerCase();
     if (lower.contains('spec')) s += 20;
     if (lower.contains('product')) s += 10;
@@ -396,6 +541,10 @@ Map<String, String> parseSpecPage(
   String model = '',
   String sourceUrl = '',
 }) {
+  if (sourceUrl.isNotEmpty &&
+      !isManufacturerUrl(sourceUrl, manufacturer: manufacturer, model: model)) {
+    return const {};
+  }
   // Strona musi dotyczyć dokładnie tego modelu; ogólna strona
   // producenta z menu innych produktów nie daje specyfikacji.
   if (model.isNotEmpty &&
@@ -511,20 +660,46 @@ Future<OnlineSpecResult> fetchOnlineSpec({
   Future<String?> fetch(Uri uri) =>
       fetcher != null ? fetcher(uri) : _fetchText(client, uri);
   try {
-    final name = [manufacturer, model].where((e) => e.trim().isNotEmpty).join(' ');
+    final name = [
+      manufacturer,
+      model,
+    ].where((e) => e.trim().isNotEmpty).join(' ');
     if (name.isEmpty) {
       return const OnlineSpecResult(
         message: 'Nie znam producenta ani modelu, więc nie wiem, czego szukać online. Wpisz model ręcznie albo zrób zdjęcie tabliczki.',
       );
     }
+    final domains = manufacturerDomainsFor(
+      manufacturer: manufacturer,
+      model: model,
+    );
+    if (domains.isEmpty) {
+      return OnlineSpecResult(
+        message:
+            'Nie znaleziono specyfikacji na stronie producenta dla „$name”, '
+            'bo nie znam oficjalnej domeny producenta tego modelu. '
+            'Nie pokazuję linków pośrednich (Wikipedia, sklepy, recenzje). '
+            'Wpisz producenta z tabliczki albo zapisz model ręcznie.',
+      );
+    }
     onStage?.call('Szukam strony producenta dla „$name” w wyszukiwarce…');
-    final queries = [
-      '"$name" specyfikacja dane techniczne producent',
-      '$name specifications datasheet',
-      name,
+    // Wyszukiwarka służy wyłącznie do znalezienia strony producenta:
+    // każde zapytanie jest ograniczone operatorem site: do oficjalnej
+    // domeny producenta, a wyniki spoza niej są odrzucane w całości.
+    final queries = <String>[
+      for (final domain in domains.take(3))
+        'site:$domain "$name" specyfikacja dane techniczne',
+      for (final domain in domains.take(2))
+        'site:$domain "$model" specifications datasheet',
+      for (final domain in domains.take(2)) 'site:$domain "$model"',
     ];
     var links = <String>[];
     var anySearchAnswered = false;
+    bool hasCandidate() => links.any(
+      (l) =>
+          isManufacturerUrl(l, manufacturer: manufacturer, model: model) &&
+          !isGenericManufacturerPage(l),
+    );
     for (final q in queries) {
       final encoded = Uri.encodeQueryComponent(q);
       final searchUrls = [
@@ -536,51 +711,64 @@ Future<OnlineSpecResult> fetchOnlineSpec({
         final html = await fetch(url);
         if (html == null || html.isEmpty) continue;
         anySearchAnswered = true;
-        final found = extractSearchLinks(html, model: model);
+        final found = extractSearchLinks(
+          html,
+          model: model,
+          manufacturer: manufacturer,
+        );
         for (final l in found) {
           if (!links.contains(l)) links.add(l);
         }
-        if (links.any(isManufacturerUrl)) break;
+        if (hasCandidate()) break;
       }
-      if (links.any(isManufacturerUrl)) break;
+      if (hasCandidate()) break;
     }
+    final supportUrl = 'https://${domains.first}/';
     if (links.isEmpty) {
       return OnlineSpecResult(
         message: anySearchAnswered
-            ? 'Wyszukiwarka nie zwróciła strony producenta dla „$name”. Sprawdź zapis modelu z tabliczki i spróbuj ponownie albo zapisz model ręcznie bez specyfikacji.'
-            : 'Nie udało się połączyć z wyszukiwarką. Sprawdź, czy telefon ma internet w tej sieci (brama może nie mieć wyjścia na świat), i spróbuj ponownie. Baza offline działa dalej.',
+            ? 'Nie znaleziono specyfikacji na stronie producenta dla „$name”. '
+                  'Nie pokazuję linków pośrednich (Wikipedia, sklepy, '
+                  'porównywarki, recenzje). Sprawdź zapis modelu z tabliczki '
+                  'albo otwórz oficjalną stronę producenta poniżej.'
+            : 'Nie udało się połączyć z wyszukiwarką. Sprawdź, czy telefon '
+                  'ma internet w tej sieci (brama może nie mieć wyjścia na '
+                  'świat), i spróbuj ponownie. Baza offline działa dalej.',
+        links: anySearchAnswered ? [supportUrl] : const [],
       );
     }
 
-    final manufacturerLinks = links
-        .where(isManufacturerUrl)
-        .where((l) => !isGenericManufacturerPage(l))
+    final candidates = links
+        .where(
+          (l) =>
+              isManufacturerUrl(l, manufacturer: manufacturer, model: model) &&
+              !isGenericManufacturerPage(l),
+        )
+        .take(4)
         .toList();
-    final candidates =
-        (manufacturerLinks.isNotEmpty
-                ? manufacturerLinks
-                : links.where((l) => !isGenericManufacturerPage(l)).toList())
-            .take(4)
-            .toList();
     if (candidates.isEmpty) {
-      final fallback = links.where(isManufacturerUrl).take(3).toList();
-      if (fallback.isEmpty) {
-        return OnlineSpecResult(
-          message: 'Znalezione strony to tylko ogólne strony producenta, bez specyfikacji modelu „$name”. Nie pokazuję zgadywanych wartości.',
-          links: links.take(3).toList(),
-        );
-      }
+      final fallback = links
+          .where(
+            (l) =>
+                isManufacturerUrl(l, manufacturer: manufacturer, model: model),
+          )
+          .take(1)
+          .toList();
+      final shown = fallback.isEmpty ? [supportUrl] : fallback;
       return OnlineSpecResult(
         spec: OnlineSpec(
           manufacturer: manufacturer,
           model: model,
-          sourceUrl: fallback.first,
-          sourceName: Uri.parse(fallback.first).host,
+          sourceUrl: shown.first,
+          sourceName: Uri.parse(shown.first).host,
           fetchedAt: DateTime.now().toIso8601String().substring(0, 10),
-          links: fallback,
+          links: shown,
         ),
-        message: 'Znaleziono tylko ogólne strony producenta. Otwórz link poniżej, specyfikacji nie odczytano automatycznie.',
-        links: fallback,
+        message:
+            'Nie znaleziono specyfikacji na stronie producenta dla „$name”. '
+            'Znaleziono tylko ogólną stronę producenta poniżej; nie pokazuję '
+            'linków pośrednich ani zgadywanych wartości.',
+        links: shown,
       );
     }
 
@@ -617,7 +805,8 @@ Future<OnlineSpecResult> fetchOnlineSpec({
       best ??= spec;
       if (best.fields.isEmpty && fields.isNotEmpty) best = spec;
     }
-    final fallbackSpec = best ??
+    final fallbackSpec =
+        best ??
         OnlineSpec(
           manufacturer: manufacturer,
           model: model,
@@ -629,13 +818,14 @@ Future<OnlineSpecResult> fetchOnlineSpec({
     return OnlineSpecResult(
       spec: fallbackSpec,
       message: anyPageAnswered
-          ? 'Strona producenta się otworzyła, ale specyfikacji modelu „$name” nie udało się odczytać automatycznie (walidacja odrzuca ogólne strony i pola o złym formacie). Otwórz link do producenta poniżej.'
+          ? 'Nie znaleziono specyfikacji na stronie producenta dla „$name” w formie do automatycznego odczytu (walidacja odrzuca ogólne strony i pola o złym formacie). Otwórz link do producenta poniżej.'
           : 'Strony producenta nie odpowiadają. Sprawdź internet i spróbuj ponownie; linki poniżej możesz otworzyć ręcznie.',
       links: candidates,
     );
   } catch (e) {
     return OnlineSpecResult(
-      message: 'Pobieranie specyfikacji nie powiodło się: $e. Sprawdź internet i spróbuj ponownie. Baza offline działa dalej.',
+      message:
+          'Pobieranie specyfikacji nie powiodło się: $e. Sprawdź internet i spróbuj ponownie. Baza offline działa dalej.',
     );
   } finally {
     client.close(force: true);

@@ -253,7 +253,7 @@ class MainActivity : FlutterActivity() {
      */
     private fun pingSweep(hosts: List<String>, timeoutMs: Int): List<Map<String, Any?>> {
         if (hosts.isEmpty()) return emptyList()
-        val pool = Executors.newFixedThreadPool(48)
+        val pool = Executors.newFixedThreadPool(64)
         try {
             val futures = hosts.map { host ->
                 pool.submit(Callable<Map<String, Any?>> {
