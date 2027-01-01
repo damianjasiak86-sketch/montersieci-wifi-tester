@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:montersieci_wifi_tester/devices.dart';
 import 'package:montersieci_wifi_tester/hardware_db.dart';
@@ -590,6 +592,14 @@ void main() {
           '192.168.50.1',
         ),
         isNull,
+      );
+    });
+
+    test('diagnostyka braku odpowiedzi: timeout i reset bez hasła', () {
+      expect(panelErrorKind(TimeoutException('x')), 'timeout');
+      expect(
+        panelErrorKind(const SocketException('Connection reset by peer')),
+        'reset połączenia',
       );
     });
 

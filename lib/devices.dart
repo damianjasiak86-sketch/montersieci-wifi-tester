@@ -2629,11 +2629,37 @@ HttpClient _localClient() => HttpClient()
   ..badCertificateCallback = (cert, host, port) => true;
 
 class _PanelResponse {
-  const _PanelResponse(this.status, this.body, this.cookies, this.location);
+  const _PanelResponse(
+    this.status,
+    this.body,
+    this.cookies,
+    this.location, {
+    this.error,
+    this.elapsedMs = 0,
+  });
   final int status;
   final String body;
   final List<String> cookies;
   final String? location;
+  final String? error;
+  final int elapsedMs;
+  String get diagStatus =>
+      error == null ? 'status $status, $elapsedMs ms' : '$error, $elapsedMs ms';
+}
+
+/// Powód braku odpowiedzi panelu do diagnostyki, bez hasła i tokenów.
+String panelErrorKind(Object error) {
+  if (error is TimeoutException) return 'timeout';
+  if (error is SocketException) {
+    final m = error.message.toLowerCase();
+    if (m.contains('reset')) return 'reset połączenia';
+    if (m.contains('refused')) return 'połączenie odrzucone';
+    if (m.contains('timed out') || m.contains('timeout')) return 'timeout';
+    return 'błąd połączenia (${error.osError?.errorCode ?? 'socket'})';
+  }
+  if (error is HandshakeException) return 'błąd TLS/certyfikatu';
+  if (error is HttpException) return 'błąd HTTP';
+  return 'brak odpowiedzi (${error.runtimeType})';
 }
 
 Future<_PanelResponse?> _panelRequest(
@@ -2644,22 +2670,23 @@ Future<_PanelResponse?> _panelRequest(
   ContentType? contentType,
   Map<String, String> headers = const {},
   String? userAgent,
+  Duration timeout = const Duration(seconds: 4),
+  bool returnError = false,
 }) async {
+  final watch = Stopwatch()..start();
   try {
-    final req = await client
-        .openUrl(method, uri)
-        .timeout(const Duration(seconds: 4));
+    final req = await client.openUrl(method, uri).timeout(timeout);
     req.followRedirects = false;
     req.headers.set('User-Agent', userAgent ?? 'MonterSieci-WiFi-Tester');
     headers.forEach(req.headers.set);
     if (contentType != null) req.headers.contentType = contentType;
     if (body != null) req.write(body);
-    final resp = await req.close().timeout(const Duration(seconds: 4));
+    final resp = await req.close().timeout(timeout);
     var text = await resp
         .transform(utf8.decoder)
         .take(32)
         .join()
-        .timeout(const Duration(seconds: 4));
+        .timeout(timeout);
     if (text.length > 48000) text = text.substring(0, 48000);
     final cookies = (resp.headers['set-cookie'] ?? const <String>[])
         .map((c) => c.split(';').first.trim())
@@ -2670,9 +2697,18 @@ Future<_PanelResponse?> _panelRequest(
       text,
       cookies,
       resp.headers.value('location'),
+      elapsedMs: watch.elapsedMilliseconds,
     );
-  } catch (_) {
-    return null;
+  } catch (e) {
+    if (!returnError) return null;
+    return _PanelResponse(
+      0,
+      '',
+      const [],
+      null,
+      error: panelErrorKind(e),
+      elapsedMs: watch.elapsedMilliseconds,
+    );
   }
 }
 
@@ -3034,7 +3070,7 @@ String asusNonceLoginBody({
 }) {
   final digest = asusSha256Hex('$username:$nonce:$password:$cnonce');
   String enc(String v) => Uri.encodeQueryComponent(v);
-  return 'group_id=&action_mode=&action_script=&action_wait=5'
+  return 'group_id=&action_mode=&action_script=&action_wait=5&flag='
       '&current_page=Main_Login.asp&next_page='
       '&login_authorization=${enc(digest)}'
       '&id=${enc(requestId)}&cnonce=${enc(cnonce)}&login_captcha=';
@@ -3139,8 +3175,8 @@ Future<RouterLoginResult?> _loginAsus(
     // panel; HTTPS 8443/443 to połączenie bezpieczne. Kolejność HTTP
     // najpierw unika długich timeoutów, gdy HTTPS jest wyłączony.
     final bases = <Uri>[
-      Uri(scheme: 'http', host: gateway, port: 80),
       Uri(scheme: 'https', host: gateway, port: 8443),
+      Uri(scheme: 'http', host: gateway, port: 80),
       Uri(scheme: 'https', host: gateway, port: 443),
     ];
     final loginBasesTried = <String>{};
@@ -3160,13 +3196,15 @@ Future<RouterLoginResult?> _loginAsus(
       var base = startBase;
       var home = await _panelRequest(
         client, 'GET', base, userAgent: browserUa,
+        timeout: const Duration(seconds: 15),
+        returnError: true,
       );
       diag.add(
-        'ASUS etap panel: ${asusSafeDiagUri(base)} status '
-        '${home?.status ?? 'brak odpowiedzi'}'
+        'ASUS etap panel: ${asusSafeDiagUri(base)} '
+        '${home?.diagStatus ?? 'brak odpowiedzi'}'
         '${home == null ? '' : ', tytuł: ${_htmlTitle(home.body) ?? 'brak'}'}',
       );
-      if (home == null) continue;
+      if (home == null || home.error != null) continue;
 
       // Przekierowania i ekran wyboru połączenia, maks. 4 kroki.
       for (var step = 0; step < 4; step++) {
@@ -3182,6 +3220,8 @@ Future<RouterLoginResult?> _loginAsus(
           if (localChoice != null) {
             final secureHome = await _panelRequest(
               client, 'GET', localChoice, userAgent: browserUa,
+        timeout: const Duration(seconds: 15),
+        returnError: true,
               headers: home.cookies.isEmpty
                   ? const {}
                   : {'cookie': home.cookies.join('; ')},
@@ -3190,7 +3230,7 @@ Future<RouterLoginResult?> _loginAsus(
               'ASUS etap po wyborze HTTPS: ${asusSafeDiagUri(localChoice)} '
               'status ${secureHome?.status ?? 'brak odpowiedzi'}',
             );
-            if (secureHome != null && secureHome.status < 400) {
+            if (secureHome != null && secureHome.error == null && secureHome.status < 400) {
               base = Uri(
                 scheme: localChoice.scheme,
                 host: localChoice.host,
@@ -3211,12 +3251,14 @@ Future<RouterLoginResult?> _loginAsus(
           );
           final insecureHome = await _panelRequest(
             client, 'GET', localInsecure, userAgent: browserUa,
+        timeout: const Duration(seconds: 15),
+        returnError: true,
           );
           diag.add(
             'ASUS etap po wyborze HTTP: ${asusSafeDiagUri(localInsecure)} '
             'status ${insecureHome?.status ?? 'brak odpowiedzi'}',
           );
-          if (insecureHome == null) break;
+          if (insecureHome == null || insecureHome.error != null) break;
           base = Uri(
             scheme: localInsecure.scheme,
             host: localInsecure.host,
@@ -3241,32 +3283,36 @@ Future<RouterLoginResult?> _loginAsus(
           );
           final next = await _panelRequest(
             client, 'GET', target, userAgent: browserUa,
+        timeout: const Duration(seconds: 15),
+        returnError: true,
             headers: home.cookies.isEmpty
                 ? const {}
                 : {'cookie': home.cookies.join('; ')},
           );
           diag.add(
             'ASUS etap po przekierowaniu: ${asusSafeDiagUri(target)} status '
-            '${next?.status ?? 'brak odpowiedzi'}',
+            '${next?.diagStatus ?? 'brak odpowiedzi'}',
           );
-          if (next == null) break;
+          if (next == null || next.error != null) break;
           base = Uri(scheme: target.scheme, host: target.host, port: target.port);
           home = next;
           continue;
         }
         break;
       }
-      if (home == null) continue;
+      if (home == null || home.error != null) continue;
       if (looksAsus(home)) detectedAsus = true;
 
       if (!looksAsus(home)) {
         final loginPage = await _panelRequest(
           client, 'GET', base.resolve('/Main_Login.asp'),
           userAgent: browserUa,
+        timeout: const Duration(seconds: 15),
+        returnError: true,
         );
         diag.add(
           'ASUS etap Main_Login.asp: ${asusSafeDiagUri(base)} status '
-          '${loginPage?.status ?? 'brak odpowiedzi'}'
+          '${loginPage?.diagStatus ?? 'brak odpowiedzi'}'
           '${loginPage == null ? '' : ', tytuł: ${_htmlTitle(loginPage.body) ?? 'brak'}'}',
         );
         if (loginPage != null && looksAsus(loginPage)) {
@@ -3293,6 +3339,8 @@ Future<RouterLoginResult?> _loginAsus(
         body: jsonEncode({'id': requestId}),
         contentType: ContentType.json,
         userAgent: browserUa,
+        timeout: const Duration(seconds: 15),
+        returnError: true,
         headers: {
           'referer': base.resolve('/').toString(),
           'origin': base.toString(),
@@ -3325,6 +3373,8 @@ Future<RouterLoginResult?> _loginAsus(
         body: loginBody,
         contentType: ContentType('application', 'x-www-form-urlencoded'),
         userAgent: browserUa,
+        timeout: const Duration(seconds: 15),
+        returnError: true,
         headers: {
           'referer': base.resolve('/Main_Login.asp').toString(),
           'origin': base.toString(),
@@ -3342,7 +3392,10 @@ Future<RouterLoginResult?> _loginAsus(
         '${hasToken ? 'tak' : 'nie'}, przekierowanie: '
         '${login?.location?.split('?').first ?? 'brak'}',
       );
-      if (login == null) continue;
+      if (login == null || login.error != null) {
+        diag.add('ASUS etap $loginPath: brak odpowiedzi (${login?.error ?? 'brak'}), próbuję kolejną drogę panelu');
+        continue;
+      }
       final lower = login.body.toLowerCase();
       final backToLogin =
           lower.contains('main_login.asp') &&
@@ -3371,12 +3424,14 @@ Future<RouterLoginResult?> _loginAsus(
           final status = await _panelRequest(
             client, 'GET', base.resolve('/appGet.cgi?hook=$hook'),
             userAgent: browserUa,
+        timeout: const Duration(seconds: 15),
+        returnError: true,
             headers: {
               if (cookieHeader.isNotEmpty) 'cookie': cookieHeader,
               'referer': base.resolve('/index.asp').toString(),
             },
           );
-          final fromAppGet = status == null || status.status >= 400
+          final fromAppGet = status == null || status.error != null || status.status >= 400
               ? null
               : parseAsusWrtAppGet(status.body) ??
                     parsePanelPage(
@@ -3398,12 +3453,14 @@ Future<RouterLoginResult?> _loginAsus(
             final page = await _panelRequest(
               client, 'GET', base.resolve(path),
               userAgent: browserUa,
+        timeout: const Duration(seconds: 15),
+        returnError: true,
               headers: {
                 if (cookieHeader.isNotEmpty) 'cookie': cookieHeader,
                 'referer': base.toString(),
               },
             );
-            final fromPage = page == null || page.status >= 400
+            final fromPage = page == null || page.error != null || page.status >= 400
                 ? null
                 : parseAsusWrtAppGet(page.body) ??
                       parsePanelPage(
@@ -3430,6 +3487,8 @@ Future<RouterLoginResult?> _loginAsus(
         await _panelRequest(
           client, 'GET', base.resolve('/Logout.asp'),
           userAgent: browserUa,
+        timeout: const Duration(seconds: 15),
+        returnError: true,
           headers: {if (cookieHeader.isNotEmpty) 'cookie': cookieHeader},
         );
       } catch (_) {}
@@ -3445,16 +3504,7 @@ Future<RouterLoginResult?> _loginAsus(
         'ASUS etap appGet.cgi: ${asusSafeDiagUri(base)} zalogowanie nie dało '
         'modelu/firmware (ciasteczko sesji: ${hasToken ? 'tak' : 'nie'})',
       );
-      // Panel ASUS wykryty, ale odczyt się nie udał: nie próbuj innych
-      // paneli tym samym hasłem, żeby nie zablokować konta routera.
-      if (detectedAsus) {
-        return const RouterLoginResult(
-          basis: 'logowanie ASUSWRT',
-          error: 'Panel ASUS został wykryty, ale nie udało się odczytać '
-              'wersji oprogramowania. Skopiuj diagnostykę rozpoznania '
-              'i podeślij ją Mario.',
-        );
-      }
+      // Próbuj kolejną drogę panelu (HTTPS 8443 / HTTP), bez innych paneli.
     }
     if (detectedAsus) {
       return const RouterLoginResult(
