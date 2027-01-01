@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 
@@ -2642,13 +2643,14 @@ Future<_PanelResponse?> _panelRequest(
   String? body,
   ContentType? contentType,
   Map<String, String> headers = const {},
+  String? userAgent,
 }) async {
   try {
     final req = await client
         .openUrl(method, uri)
         .timeout(const Duration(seconds: 4));
     req.followRedirects = false;
-    req.headers.set('User-Agent', 'MonterSieci-WiFi-Tester');
+    req.headers.set('User-Agent', userAgent ?? 'MonterSieci-WiFi-Tester');
     headers.forEach(req.headers.set);
     if (contentType != null) req.headers.contentType = contentType;
     if (body != null) req.write(body);
@@ -2933,6 +2935,131 @@ Uri? asusInsecureConnectionUri(String body, Uri base) {
   );
 }
 
+/// SHA-256 (hex) bez dodatkowej zależności. Nowe firmware ASUSWRT
+/// loguje wyzwaniem nonce/cnonce: sha256("user:nonce:password:cnonce").
+String asusSha256Hex(String input) {
+  const k = <int>[
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
+    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  var h = <int>[
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ];
+  int rotr(int x, int n) => ((x >> n) | (x << (32 - n))) & 0xffffffff;
+  final bytes = <int>[...utf8.encode(input), 0x80];
+  while (bytes.length % 64 != 56) {
+    bytes.add(0);
+  }
+  final bitLen = utf8.encode(input).length * 8;
+  for (var i = 7; i >= 0; i--) {
+    bytes.add((bitLen >> (8 * i)) & 0xff);
+  }
+  final w = List<int>.filled(64, 0);
+  for (var chunk = 0; chunk < bytes.length; chunk += 64) {
+    for (var i = 0; i < 16; i++) {
+      final j = chunk + i * 4;
+      w[i] = (bytes[j] << 24) | (bytes[j + 1] << 16) |
+          (bytes[j + 2] << 8) | bytes[j + 3];
+    }
+    for (var i = 16; i < 64; i++) {
+      final s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+      final s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) & 0xffffffff;
+    }
+    var a = h[0], b = h[1], c = h[2], d = h[3];
+    var e = h[4], f = h[5], g = h[6], hh = h[7];
+    for (var i = 0; i < 64; i++) {
+      final s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      final ch = (e & f) ^ ((~e & 0xffffffff) & g);
+      final temp1 = (hh + s1 + ch + k[i] + w[i]) & 0xffffffff;
+      final s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      final maj = (a & b) ^ (a & c) ^ (b & c);
+      final temp2 = (s0 + maj) & 0xffffffff;
+      hh = g; g = f; f = e;
+      e = (d + temp1) & 0xffffffff;
+      d = c; c = b; b = a;
+      a = (temp1 + temp2) & 0xffffffff;
+    }
+    h = [
+      (h[0] + a) & 0xffffffff, (h[1] + b) & 0xffffffff,
+      (h[2] + c) & 0xffffffff, (h[3] + d) & 0xffffffff,
+      (h[4] + e) & 0xffffffff, (h[5] + f) & 0xffffffff,
+      (h[6] + g) & 0xffffffff, (h[7] + hh) & 0xffffffff,
+    ];
+  }
+  return h.map((v) => v.toRadixString(16).padLeft(8, '0')).join();
+}
+
+String asusRandomString(int length) {
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  final random = Random.secure();
+  return List.generate(length, (_) => chars[random.nextInt(chars.length)]).join();
+}
+
+/// Nonce z odpowiedzi get_Nonce.cgi (JSON albo JS), bez logowania wartości.
+String? parseAsusNonce(String body) {
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is Map && decoded['nonce'] != null) {
+      final nonce = decoded['nonce'].toString().trim();
+      if (nonce.isNotEmpty) return nonce;
+    }
+  } catch (_) {}
+  final m = RegExp(
+    r'''["']?nonce["']?\s*[:=]\s*["']([^"']+)["']''',
+    caseSensitive: false,
+  ).firstMatch(body);
+  final nonce = m?.group(1)?.trim();
+  return nonce == null || nonce.isEmpty ? null : nonce;
+}
+
+/// Treść POST login_v2.cgi nowego firmware ASUSWRT. Hasło występuje
+/// wyłącznie jako składnik skrótu SHA-256, nigdy w diagnostyce.
+String asusNonceLoginBody({
+  required String username,
+  required String password,
+  required String nonce,
+  required String cnonce,
+  required String requestId,
+}) {
+  final digest = asusSha256Hex('$username:$nonce:$password:$cnonce');
+  String enc(String v) => Uri.encodeQueryComponent(v);
+  return 'group_id=&action_mode=&action_script=&action_wait=5'
+      '&current_page=Main_Login.asp&next_page='
+      '&login_authorization=${enc(digest)}'
+      '&id=${enc(requestId)}&cnonce=${enc(cnonce)}&login_captcha=';
+}
+
+/// Ciasteczko sesji ASUS: asus_token po HTTP, asus_s_token po HTTPS.
+bool isAsusSessionCookie(String cookie) =>
+    cookie.startsWith('asus_token=') || cookie.startsWith('asus_s_token=');
+
+/// Przekierowanie panelu ASUS/AiMesh sprowadzone do adresu bramy.
+/// Nazwy router.asus.com / www.asusrouter.com router odpowiada sam,
+/// więc mapujemy je na IP bramy; inne hosty poza siecią lokalną odrzucamy.
+Uri? asusLocalRedirect(Uri base, String location, String gateway) {
+  final target = base.resolve(location.replaceAll('&amp;', '&'));
+  const asusNames = {'router.asus.com', 'www.asusrouter.com', 'asusrouter.com'};
+  if (target.host == gateway) return target;
+  if (asusNames.contains(target.host.toLowerCase())) {
+    return target.replace(host: gateway);
+  }
+  return null;
+}
+
+/// Adres do diagnostyki bez tokenów w zapytaniu.
+String asusSafeDiagUri(Uri uri) => uri.replace(query: '').toString();
+
 /// Treści POST login.cgi ASUSWRT w kolejności prób. Pierwsza jest pełna
 /// jak formularz panelu, druga minimalna z samym login_authorization.
 /// Hasło występuje wyłącznie w zwracanej treści do bramy, nigdy w diag.
@@ -3003,200 +3130,247 @@ Future<RouterLoginResult?> _loginAsus(
   List<String> diag,
 ) async {
   final client = _localClient();
+  const browserUa =
+      'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
+  var detectedAsus = false;
   try {
-    // Najpierw HTTPS 8443 (połączenie bezpieczne, certyfikat self-signed
-    // routera akceptowany tylko do bramy), potem HTTP, gdzie nowe
-    // firmware pokazuje ekran wyboru bezpieczne/niebezpieczne.
+    // HTTP pokazuje ekran wyboru bezpieczne/niebezpieczne albo od razu
+    // panel; HTTPS 8443/443 to połączenie bezpieczne. Kolejność HTTP
+    // najpierw unika długich timeoutów, gdy HTTPS jest wyłączony.
     final bases = <Uri>[
-      Uri(scheme: 'https', host: gateway, port: 8443),
       Uri(scheme: 'http', host: gateway, port: 80),
+      Uri(scheme: 'https', host: gateway, port: 8443),
       Uri(scheme: 'https', host: gateway, port: 443),
     ];
     final loginBasesTried = <String>{};
+
+    bool looksAsus(_PanelResponse r) {
+      final b = r.body.toLowerCase();
+      return b.contains('asus') ||
+          b.contains('asuswrt') ||
+          b.contains('main_login') ||
+          b.contains('login_authorization') ||
+          b.contains('get_nonce') ||
+          b.contains('login_v2') ||
+          r.cookies.any(isAsusSessionCookie);
+    }
+
     for (final startBase in bases) {
       var base = startBase;
-      var home = await _panelRequest(client, 'GET', base);
+      var home = await _panelRequest(
+        client, 'GET', base, userAgent: browserUa,
+      );
       diag.add(
-        'ASUS etap panel: $base status ${home?.status ?? 'brak odpowiedzi'}'
+        'ASUS etap panel: ${asusSafeDiagUri(base)} status '
+        '${home?.status ?? 'brak odpowiedzi'}'
         '${home == null ? '' : ', tytuł: ${_htmlTitle(home.body) ?? 'brak'}'}',
       );
       if (home == null) continue;
 
-      // Przekierowania i ekran wyboru połączenia, maks. 3 kroki.
-      for (var step = 0; step < 3; step++) {
+      // Przekierowania i ekran wyboru połączenia, maks. 4 kroki.
+      for (var step = 0; step < 4; step++) {
         final choice = asusSecureConnectionUri(home!.body, base);
         if (choice != null) {
+          detectedAsus = true;
+          final localChoice = asusLocalRedirect(base, choice.toString(), gateway);
           diag.add(
             'ASUS etap ekran wyboru połączenia bezpieczne/niebezpieczne: '
-            '$base, wybieram bezpieczne $choice',
+            '${asusSafeDiagUri(base)}, wybieram bezpieczne '
+            '${localChoice == null ? 'brak adresu lokalnego' : asusSafeDiagUri(localChoice)}',
           );
-          final secureHome = await _panelRequest(
-            client,
-            'GET',
-            choice,
-            headers: home.cookies.isEmpty
-                ? const {}
-                : {'cookie': home.cookies.join('; ')},
-          );
-          diag.add(
-            'ASUS etap po wyborze HTTPS: $choice status '
-            '${secureHome?.status ?? 'brak odpowiedzi'}',
-          );
-          if (secureHome != null && secureHome.status < 400) {
-            base = Uri(
-              scheme: choice.scheme,
-              host: choice.host,
-              port: choice.port,
+          if (localChoice != null) {
+            final secureHome = await _panelRequest(
+              client, 'GET', localChoice, userAgent: browserUa,
+              headers: home.cookies.isEmpty
+                  ? const {}
+                  : {'cookie': home.cookies.join('; ')},
             );
-            home = secureHome;
-            continue;
+            diag.add(
+              'ASUS etap po wyborze HTTPS: ${asusSafeDiagUri(localChoice)} '
+              'status ${secureHome?.status ?? 'brak odpowiedzi'}',
+            );
+            if (secureHome != null && secureHome.status < 400) {
+              base = Uri(
+                scheme: localChoice.scheme,
+                host: localChoice.host,
+                port: localChoice.port,
+              );
+              home = secureHome;
+              continue;
+            }
           }
           final insecure = asusInsecureConnectionUri(home.body, base);
-          if (insecure == null) break;
+          final localInsecure = insecure == null
+              ? null
+              : asusLocalRedirect(base, insecure.toString(), gateway);
+          if (localInsecure == null) break;
           diag.add(
             'ASUS etap HTTPS nie odpowiada, zapasowo połączenie '
-            'niebezpieczne $insecure',
+            'niebezpieczne ${asusSafeDiagUri(localInsecure)}',
           );
-          final insecureHome = await _panelRequest(client, 'GET', insecure);
+          final insecureHome = await _panelRequest(
+            client, 'GET', localInsecure, userAgent: browserUa,
+          );
           diag.add(
-            'ASUS etap po wyborze HTTP: $insecure status '
-            '${insecureHome?.status ?? 'brak odpowiedzi'}',
+            'ASUS etap po wyborze HTTP: ${asusSafeDiagUri(localInsecure)} '
+            'status ${insecureHome?.status ?? 'brak odpowiedzi'}',
           );
           if (insecureHome == null) break;
           base = Uri(
-            scheme: insecure.scheme,
-            host: insecure.host,
-            port: insecure.port,
+            scheme: localInsecure.scheme,
+            host: localInsecure.host,
+            port: localInsecure.port,
           );
           home = insecureHome;
           continue;
         }
         if (home.location != null &&
-            (home.status == 301 ||
-                home.status == 302 ||
-                home.status == 303 ||
-                home.status == 307 ||
-                home.status == 308)) {
-          final target = base.resolve(home.location!);
-          if (target.host != gateway) {
-            diag.add('ASUS etap przekierowanie poza bramę pominięte: $target');
+            const {301, 302, 303, 307, 308}.contains(home.status)) {
+          final target = asusLocalRedirect(base, home.location!, gateway);
+          if (target == null) {
+            diag.add(
+              'ASUS etap przekierowanie poza bramę/sieć lokalną pominięte: '
+              '${home.location!.split('?').first}',
+            );
             break;
           }
-          diag.add('ASUS etap przekierowanie panelu: $base -> $target');
+          diag.add(
+            'ASUS etap przekierowanie panelu: ${asusSafeDiagUri(base)} -> '
+            '${asusSafeDiagUri(target)}',
+          );
           final next = await _panelRequest(
-            client,
-            'GET',
-            target,
+            client, 'GET', target, userAgent: browserUa,
             headers: home.cookies.isEmpty
                 ? const {}
                 : {'cookie': home.cookies.join('; ')},
           );
           diag.add(
-            'ASUS etap po przekierowaniu: $target status '
+            'ASUS etap po przekierowaniu: ${asusSafeDiagUri(target)} status '
             '${next?.status ?? 'brak odpowiedzi'}',
           );
           if (next == null) break;
-          base = Uri(
-            scheme: target.scheme,
-            host: target.host,
-            port: target.port,
-          );
+          base = Uri(scheme: target.scheme, host: target.host, port: target.port);
           home = next;
           continue;
         }
         break;
       }
       if (home == null) continue;
-
-      bool looksAsus(_PanelResponse r) {
-        final b = r.body.toLowerCase();
-        return b.contains('asus') ||
-            b.contains('asuswrt') ||
-            b.contains('main_login') ||
-            b.contains('login_authorization') ||
-            r.cookies.any((c) => c.startsWith('asus_token'));
-      }
+      if (looksAsus(home)) detectedAsus = true;
 
       if (!looksAsus(home)) {
         final loginPage = await _panelRequest(
-          client,
-          'GET',
-          base.resolve('/Main_Login.asp'),
+          client, 'GET', base.resolve('/Main_Login.asp'),
+          userAgent: browserUa,
         );
         diag.add(
-          'ASUS etap Main_Login.asp: $base status '
+          'ASUS etap Main_Login.asp: ${asusSafeDiagUri(base)} status '
           '${loginPage?.status ?? 'brak odpowiedzi'}'
           '${loginPage == null ? '' : ', tytuł: ${_htmlTitle(loginPage.body) ?? 'brak'}'}',
         );
         if (loginPage != null && looksAsus(loginPage)) {
+          detectedAsus = true;
           home = loginPage;
         } else {
           diag.add(
-            'ASUS etap panel: $base to nie jest panel ASUS '
+            'ASUS etap panel: ${asusSafeDiagUri(base)} to nie jest panel ASUS '
             '(status ${home.status}, tytuł: ${_htmlTitle(home.body) ?? 'brak'})',
           );
           continue;
         }
       }
       if (!loginBasesTried.add(base.toString())) {
-        diag.add('ASUS etap login.cgi: $base już próbowano, pomijam');
+        diag.add('ASUS etap logowanie: ${asusSafeDiagUri(base)} już próbowano, pomijam');
         continue;
       }
 
-      var explicitReject = false;
-      final bodies = asusLoginBodies(username, password);
-      for (var attempt = 0; attempt < bodies.length; attempt++) {
-        final login = await _panelRequest(
-          client,
-          'POST',
-          base.resolve('/login.cgi'),
-          body: bodies[attempt],
-          contentType: ContentType('application', 'x-www-form-urlencoded'),
-          headers: {
-            'referer': base.resolve('/Main_Login.asp').toString(),
-            'origin': base.toString(),
-            if (home.cookies.isNotEmpty) 'cookie': home.cookies.join('; '),
-          },
-        );
-        final cookies = <String>{
-          ...home.cookies,
-          if (login != null) ...login.cookies,
-        }.toList();
-        final hasToken = cookies.any((c) => c.startsWith('asus_token'));
-        diag.add(
-          'ASUS etap login.cgi próba ${attempt + 1}: $base status '
-          '${login?.status ?? 'brak odpowiedzi'}, ciasteczko sesji: '
-          '${hasToken ? 'tak' : 'nie'}, przekierowanie: '
-          '${login?.location ?? 'brak'}',
-        );
-        if (login == null) continue;
-        final lower = login.body.toLowerCase();
-        explicitReject =
-            !hasToken &&
-            (lower.contains('incorrect') ||
-                lower.contains('invalid username') ||
-                lower.contains('invalid password') ||
-                lower.contains('błędne') ||
-                lower.contains('nieprawidłowe') ||
-                login.status == 401);
-        final cookieHeader = cookies.join('; ');
-        RouterLoginResult? parsed = parseAsusWrtAppGet(login.body);
+      // Nowe firmware: wyzwanie nonce/cnonce. Samo zapytanie o nonce nie
+      // zawiera hasła i potwierdza panel ASUSWRT przed wysłaniem danych.
+      final requestId = asusRandomString(10);
+      final nonceResp = await _panelRequest(
+        client, 'POST', base.resolve('/get_Nonce.cgi'),
+        body: jsonEncode({'id': requestId}),
+        contentType: ContentType.json,
+        userAgent: browserUa,
+        headers: {
+          'referer': base.resolve('/').toString(),
+          'origin': base.toString(),
+          if (home.cookies.isNotEmpty) 'cookie': home.cookies.join('; '),
+        },
+      );
+      final nonce = nonceResp == null ? null : parseAsusNonce(nonceResp.body);
+      diag.add(
+        'ASUS etap get_Nonce.cgi: ${asusSafeDiagUri(base)} status '
+        '${nonceResp?.status ?? 'brak odpowiedzi'}, nonce: '
+        '${nonce == null ? 'brak' : 'otrzymano'}',
+      );
+      if (nonce != null) detectedAsus = true;
 
-        // appGet próbujemy także bez asus_token: część firmware trzyma
-        // sesję w innym ciasteczku albo przekierowaniu na index.asp.
+      // Jedna próba hasła na bazę: login_v2 przy nonce, inaczej legacy
+      // login.cgi. Wielokrotne próby mogłyby zablokować konto routera.
+      final bool useNonce = nonce != null;
+      final loginPath = useNonce ? '/login_v2.cgi' : '/login.cgi';
+      final loginBody = useNonce
+          ? asusNonceLoginBody(
+              username: username,
+              password: password,
+              nonce: nonce,
+              cnonce: asusRandomString(32),
+              requestId: requestId,
+            )
+          : asusLoginBodies(username, password).first;
+      final login = await _panelRequest(
+        client, 'POST', base.resolve(loginPath),
+        body: loginBody,
+        contentType: ContentType('application', 'x-www-form-urlencoded'),
+        userAgent: browserUa,
+        headers: {
+          'referer': base.resolve('/Main_Login.asp').toString(),
+          'origin': base.toString(),
+          if (home.cookies.isNotEmpty) 'cookie': home.cookies.join('; '),
+        },
+      );
+      final cookies = <String>{
+        ...home.cookies,
+        if (login != null) ...login.cookies,
+      }.toList();
+      final hasToken = cookies.any(isAsusSessionCookie);
+      diag.add(
+        'ASUS etap $loginPath: ${asusSafeDiagUri(base)} status '
+        '${login?.status ?? 'brak odpowiedzi'}, ciasteczko sesji: '
+        '${hasToken ? 'tak' : 'nie'}, przekierowanie: '
+        '${login?.location?.split('?').first ?? 'brak'}',
+      );
+      if (login == null) continue;
+      final lower = login.body.toLowerCase();
+      final backToLogin =
+          lower.contains('main_login.asp') &&
+          (lower.contains('location') || lower.contains('href'));
+      final explicitReject = !hasToken &&
+          (login.status == 401 ||
+              lower.contains('incorrect') ||
+              lower.contains('invalid username') ||
+              lower.contains('invalid password') ||
+              lower.contains('błędne') ||
+              lower.contains('nieprawidłowe') ||
+              (useNonce && backToLogin));
+      final cookieHeader = cookies.join('; ');
+      RouterLoginResult? parsed = parseAsusWrtAppGet(login.body);
+
+      if (hasToken || !explicitReject) {
         final hooks = <String>[
-          'nvram_get(productid);nvram_get(firmware);nvram_get(buildno);'
-              'nvram_get(extendno);nvram_get(hw_version)',
-          'nvram_get(productid)',
-          'nvram_get(firmver);nvram_get(buildno);nvram_get(extendno)',
+          'nvram_get(productid);nvram_get(odmpid);nvram_get(firmver);'
+              'nvram_get(firmware);nvram_get(buildno);nvram_get(extendno);'
+              'nvram_get(hw_version)',
+          'nvram_get(productid);nvram_get(firmver);nvram_get(buildno)',
         ];
         for (final hookText in hooks) {
           if (parsed?.model != null && parsed?.firmware != null) break;
           final hook = Uri.encodeQueryComponent(hookText);
           final status = await _panelRequest(
-            client,
-            'GET',
-            base.resolve('/appGet.cgi?hook=$hook'),
+            client, 'GET', base.resolve('/appGet.cgi?hook=$hook'),
+            userAgent: browserUa,
             headers: {
               if (cookieHeader.isNotEmpty) 'cookie': cookieHeader,
               'referer': base.resolve('/index.asp').toString(),
@@ -3210,7 +3384,7 @@ Future<RouterLoginResult?> _loginAsus(
                       basis: 'odczytane po zalogowaniu do routera (ASUSWRT), tylko odczyt',
                     );
           diag.add(
-            'ASUS etap appGet.cgi: $base status '
+            'ASUS etap appGet.cgi: ${asusSafeDiagUri(base)} status '
             '${status?.status ?? 'brak odpowiedzi'}, model '
             '${fromAppGet?.model ?? 'brak'}, oprogramowanie '
             '${fromAppGet?.firmware ?? 'brak'}',
@@ -3220,11 +3394,10 @@ Future<RouterLoginResult?> _loginAsus(
           }
         }
         if (parsed?.model == null || parsed?.firmware == null) {
-          for (final path in const ['/index.asp', '/Main_Login.asp']) {
+          for (final path in const ['/index.asp']) {
             final page = await _panelRequest(
-              client,
-              'GET',
-              base.resolve(path),
+              client, 'GET', base.resolve(path),
+              userAgent: browserUa,
               headers: {
                 if (cookieHeader.isNotEmpty) 'cookie': cookieHeader,
                 'referer': base.toString(),
@@ -3232,40 +3405,63 @@ Future<RouterLoginResult?> _loginAsus(
             );
             final fromPage = page == null || page.status >= 400
                 ? null
-                : parseAsusWrtAppGet(page.body);
+                : parseAsusWrtAppGet(page.body) ??
+                      parsePanelPage(
+                        page.body,
+                        basis: 'odczytane po zalogowaniu do routera (ASUSWRT), tylko odczyt',
+                      );
             diag.add(
-              'ASUS etap strona po zalogowaniu $path: $base status '
+              'ASUS etap strona po zalogowaniu $path: '
+              '${asusSafeDiagUri(base)} status '
               '${page?.status ?? 'brak odpowiedzi'}, model '
               '${fromPage?.model ?? 'brak'}, oprogramowanie '
               '${fromPage?.firmware ?? 'brak'}',
             );
-            if (fromPage?.model != null || fromPage?.firmware != null) {
+            if (fromPage?.model != null && fromPage?.firmware != null) {
               parsed = fromPage;
               break;
             }
+            if (parsed == null && fromPage != null) parsed = fromPage;
           }
         }
-        // Zamknij sesję, hasło i ciasteczka nie są zapisywane.
-        try {
-          await _panelRequest(
-            client,
-            'GET',
-            base.resolve('/Logout.asp'),
-            headers: {if (cookieHeader.isNotEmpty) 'cookie': cookieHeader},
-          );
-        } catch (_) {}
-        if (parsed?.model != null || parsed?.firmware != null) return parsed;
-        if (explicitReject && attempt == bodies.length - 1) {
-          diag.add('ASUS etap login.cgi: logowanie odrzucone przez router');
-          return const RouterLoginResult(
-            basis: 'logowanie ASUSWRT',
-            error: 'Logowanie odrzucone przez router ASUS. Sprawdź login i hasło do routera.',
-          );
-        }
+      }
+      // Zamknij sesję; hasło, nonce i ciasteczka nie są zapisywane.
+      try {
+        await _panelRequest(
+          client, 'GET', base.resolve('/Logout.asp'),
+          userAgent: browserUa,
+          headers: {if (cookieHeader.isNotEmpty) 'cookie': cookieHeader},
+        );
+      } catch (_) {}
+      if (parsed?.model != null || parsed?.firmware != null) return parsed;
+      if (explicitReject) {
+        diag.add('ASUS etap $loginPath: logowanie odrzucone przez router');
+        return const RouterLoginResult(
+          basis: 'logowanie ASUSWRT',
+          error: 'Logowanie odrzucone przez router ASUS. Sprawdź login i hasło do routera.',
+        );
       }
       diag.add(
-        'ASUS etap appGet.cgi: $base zalogowanie nie dało modelu/firmware'
-        '${explicitReject ? ' (panel zgłosił błędne dane)' : ''}',
+        'ASUS etap appGet.cgi: ${asusSafeDiagUri(base)} zalogowanie nie dało '
+        'modelu/firmware (ciasteczko sesji: ${hasToken ? 'tak' : 'nie'})',
+      );
+      // Panel ASUS wykryty, ale odczyt się nie udał: nie próbuj innych
+      // paneli tym samym hasłem, żeby nie zablokować konta routera.
+      if (detectedAsus) {
+        return const RouterLoginResult(
+          basis: 'logowanie ASUSWRT',
+          error: 'Panel ASUS został wykryty, ale nie udało się odczytać '
+              'wersji oprogramowania. Skopiuj diagnostykę rozpoznania '
+              'i podeślij ją Mario.',
+        );
+      }
+    }
+    if (detectedAsus) {
+      return const RouterLoginResult(
+        basis: 'logowanie ASUSWRT',
+        error: 'Panel ASUS został wykryty, ale nie udało się odczytać '
+            'wersji oprogramowania. Skopiuj diagnostykę rozpoznania '
+            'i podeślij ją Mario.',
       );
     }
     return null;

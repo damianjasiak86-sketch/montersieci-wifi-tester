@@ -548,6 +548,51 @@ void main() {
       expect(r?.firmware, 'ASUSWRT 3.0.0.6.102_37544');
     });
 
+    test('SHA-256 i login_v2 nonce bez hasła w treści', () {
+      expect(
+        asusSha256Hex('abc'),
+        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      );
+      expect(parseAsusNonce('{"nonce":"abc123"}'), 'abc123');
+      final body = asusNonceLoginBody(
+        username: 'admin',
+        password: 'sekret',
+        nonce: 'abc123',
+        cnonce: 'cnonce-test',
+        requestId: 'id-test',
+      );
+      expect(body, contains('login_authorization='));
+      expect(body, contains('cnonce=cnonce-test'));
+      expect(body, contains('id=id-test'));
+      expect(body, isNot(contains('sekret')));
+      expect(
+        body,
+        contains(asusSha256Hex('admin:abc123:sekret:cnonce-test')),
+      );
+    });
+
+    test('ciasteczko sesji HTTPS i przekierowanie AiMesh do bramy', () {
+      expect(isAsusSessionCookie('asus_token=abc'), isTrue);
+      expect(isAsusSessionCookie('asus_s_token=abc'), isTrue);
+      expect(isAsusSessionCookie('other=abc'), isFalse);
+      final target = asusLocalRedirect(
+        Uri.parse('http://192.168.50.1/'),
+        'https://www.asusrouter.com:8443/Main_Login.asp?token=sekret',
+        '192.168.50.1',
+      );
+      expect(target?.host, '192.168.50.1');
+      expect(target?.port, 8443);
+      expect(asusSafeDiagUri(target!), isNot(contains('sekret')));
+      expect(
+        asusLocalRedirect(
+          Uri.parse('http://192.168.50.1/'),
+          'https://example.com/Main_Login.asp',
+          '192.168.50.1',
+        ),
+        isNull,
+      );
+    });
+
     test('appGet ASUSWRT: model, firmware i wersja sprzetowa', () {
       final r = parseAsusWrtAppGet(
         '{"productid":"RT-AX58U","firmware":"3.0.0.4",'
