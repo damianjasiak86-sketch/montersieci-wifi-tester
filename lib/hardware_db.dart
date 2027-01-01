@@ -13,6 +13,11 @@ class HardwareSpec {
     required this.ports,
     this.poe,
     this.power,
+    this.dimensions,
+    this.firmware,
+    this.userAdded = false,
+    this.addedAt,
+    this.sourceNote,
     required this.defaultPanel,
     required this.manufacturerUrl,
     this.aliases = const [],
@@ -26,6 +31,17 @@ class HardwareSpec {
   final String ports;
   final String? poe;
   final String? power;
+  final String? dimensions;
+
+  /// Oprogramowanie/firmware podane przez producenta (wpisy montera
+  /// z specyfikacji online); dla bazy wbudowanej zwykle brak.
+  final String? firmware;
+
+  /// true = wpis dodany przez montera z specyfikacji online producenta.
+  /// Przechowywany lokalnie, aktualizacja bazy go nie kasuje.
+  final bool userAdded;
+  final String? addedAt;
+  final String? sourceNote;
   final String defaultPanel;
   final String manufacturerUrl;
   final List<String> aliases;
@@ -44,6 +60,11 @@ class HardwareSpec {
     'ports': ports,
     if (poe != null) 'poe': poe,
     if (power != null) 'power': power,
+    if (dimensions != null) 'dimensions': dimensions,
+    if (firmware != null) 'firmware': firmware,
+    if (userAdded) 'userAdded': true,
+    if (addedAt != null) 'addedAt': addedAt,
+    if (sourceNote != null) 'sourceNote': sourceNote,
     'defaultPanel': defaultPanel,
     'manufacturerUrl': manufacturerUrl,
     'aliases': aliases,
@@ -66,9 +87,19 @@ class HardwareSpec {
     }
     final poe = json['poe'];
     final power = json['power'];
-    if ((poe != null && poe is! String) ||
-        (power != null && power is! String)) {
-      throw const FormatException('Nieprawidłowe pola PoE/zasilania');
+    final dimensions = json['dimensions'];
+    final firmware = json['firmware'];
+    final addedAt = json['addedAt'];
+    final sourceNote = json['sourceNote'];
+    if ([
+      poe,
+      power,
+      dimensions,
+      firmware,
+      addedAt,
+      sourceNote,
+    ].any((v) => v != null && v is! String)) {
+      throw const FormatException('Nieprawidłowe pola opcjonalne sprzętu');
     }
     return HardwareSpec(
       manufacturer: req('manufacturer'),
@@ -78,6 +109,11 @@ class HardwareSpec {
       ports: req('ports'),
       poe: poe as String?,
       power: power as String?,
+      dimensions: dimensions as String?,
+      firmware: firmware as String?,
+      userAdded: json['userAdded'] == true,
+      addedAt: addedAt as String?,
+      sourceNote: sourceNote as String?,
       defaultPanel: req('defaultPanel'),
       manufacturerUrl: req('manufacturerUrl'),
       aliases: aliasesRaw.cast<String>(),
@@ -89,9 +125,80 @@ class HardwareSpec {
 const hardwareDbDate = '2027-01-01';
 const hardwareDbVersion = 20270101;
 
-/// Aktywna baza: wbudowana albo nowsza pobrana z internetu i zapisana
-/// lokalnie. Rozpoznawanie zawsze korzysta z aktywnej bazy.
-List<HardwareSpec> activeHardwareDb = hardwareDb;
+/// Aktywna baza: wbudowana albo nowsza pobrana z internetu, połączona
+/// z lokalną bazą użytkownika (modele dodane przez montera ze strony
+/// producenta). Wpis użytkownika zastępuje wpis o tym samym dokładnym
+/// producencie i modelu. Rozpoznawanie korzysta z aktywnej bazy.
+List<HardwareSpec> _baseHardwareDb = hardwareDb;
+List<HardwareSpec> userHardwareDb = [];
+
+String _hardwareKey(HardwareSpec s) => '${s.manufacturer}|${s.model}'
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^a-z0-9|]'), '');
+
+List<HardwareSpec> get activeHardwareDb {
+  if (userHardwareDb.isEmpty) return _baseHardwareDb;
+  final userKeys = userHardwareDb.map(_hardwareKey).toSet();
+  return [
+    ..._baseHardwareDb.where((s) => !userKeys.contains(_hardwareKey(s))),
+    ...userHardwareDb,
+  ];
+}
+
+set activeHardwareDb(List<HardwareSpec> models) => _baseHardwareDb = models;
+
+/// Włącza lokalne wpisy użytkownika (zapisane na telefonie).
+void setUserHardwareDb(List<HardwareSpec> models) {
+  final byKey = <String, HardwareSpec>{};
+  for (final m in models) {
+    if (!m.isFirmware) byKey[_hardwareKey(m)] = m;
+  }
+  userHardwareDb = byKey.values.toList();
+}
+
+/// Dodaje/aktualizuje wpis użytkownika; duplikat dokładnego modelu
+/// jest aktualizowany, nie dublowany.
+void upsertUserHardwareSpec(HardwareSpec spec) {
+  final key = _hardwareKey(spec);
+  userHardwareDb = [
+    ...userHardwareDb.where((s) => _hardwareKey(s) != key),
+    spec,
+  ];
+}
+
+bool removeUserHardwareSpec(String manufacturer, String model) {
+  final key = _hardwareKey(
+    HardwareSpec(
+      manufacturer: manufacturer,
+      model: model,
+      wifiGeneration: '',
+      bandsAndSpeeds: '',
+      ports: '',
+      defaultPanel: '',
+      manufacturerUrl: '',
+    ),
+  );
+  final before = userHardwareDb.length;
+  userHardwareDb = userHardwareDb.where((s) => _hardwareKey(s) != key).toList();
+  return userHardwareDb.length != before;
+}
+
+bool isUserHardwareSpec(String manufacturer, String model) =>
+    userHardwareDb.any(
+      (s) =>
+          _hardwareKey(s) ==
+          _hardwareKey(
+            HardwareSpec(
+              manufacturer: manufacturer,
+              model: model,
+              wifiGeneration: '',
+              bandsAndSpeeds: '',
+              ports: '',
+              defaultPanel: '',
+              manufacturerUrl: '',
+            ),
+          ),
+    );
 int activeHardwareDbVersion = hardwareDbVersion;
 String activeHardwareDbDate = hardwareDbDate;
 String activeHardwareDbSource = 'wbudowana';
@@ -169,7 +276,7 @@ void activateHardwareDb(
   required String source,
   DateTime? downloadedAt,
 }) {
-  activeHardwareDb = bundle.models;
+  _baseHardwareDb = bundle.models;
   activeHardwareDbVersion = bundle.version;
   activeHardwareDbDate = bundle.date;
   activeHardwareDbSource = source;

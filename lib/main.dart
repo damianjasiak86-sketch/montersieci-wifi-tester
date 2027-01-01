@@ -2106,7 +2106,11 @@ class _HardwarePageState extends State<HardwarePage> {
     // Baza sprzętu: najpierw ostatnia pobrana z cache, potem sprawdzenie
     // aktualizacji z internetu co najwyżej raz na dobę. Bez internetu
     // aplikacja działa dalej na bazie z cache albo wbudowanej.
-    loadCachedHardwareDb()
+    loadUserHardwareDb()
+        .then((_) {
+          if (mounted) setState(() {});
+          return loadCachedHardwareDb();
+        })
         .then((_) {
           if (mounted) setState(() {});
           return maybeUpdateHardwareDb();
@@ -2876,6 +2880,374 @@ class _HardwarePageState extends State<HardwarePage> {
     }
   }
 
+  Future<void> _addOnlineToUserDb(OnlineSpec online) async {
+    final entry = hardwareSpecFromOnlineSpec(
+      online,
+      addedAt: DateTime.now().toIso8601String().substring(0, 10),
+    );
+    if (entry == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Nie można dodać do bazy: brak producenta, modelu albo '
+            'pola specyfikacji ze strony producenta.',
+          ),
+        ),
+      );
+      return;
+    }
+    await addUserHardwareSpec(entry);
+    if (!mounted) return;
+    setState(() {
+      _manualSpec = entry;
+      _manualManufacturer = entry.manufacturer;
+      _manualModelText = entry.model;
+      _manualManufacturerCtrl.text = entry.manufacturer;
+      _manualModelCtrl.text = entry.model;
+      _hideSavedRouter = false;
+      _savedSource = entry.sourceNote;
+    });
+    await _saveRouterRecord(source: entry.sourceNote!);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Dodano do bazy danych: ${entry.displayName}. '
+          '${entry.sourceNote}.',
+        ),
+        duration: const Duration(seconds: 6),
+      ),
+    );
+  }
+
+  Future<void> _deleteUserDbEntry(String manufacturer, String model) async {
+    final removed = await deleteUserHardwareSpec(manufacturer, model);
+    if (!mounted) return;
+    setState(() {
+      if (_manualSpec?.userAdded == true &&
+          _manualSpec!.manufacturer == manufacturer &&
+          _manualSpec!.model == model) {
+        _manualSpec = exactHardwareMatch('$manufacturer $model');
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          removed
+              ? 'Usunięto z lokalnej bazy: $manufacturer $model.'
+              : 'Nie znaleziono wpisu użytkownika: $manufacturer $model.',
+        ),
+      ),
+    );
+  }
+
+  /// Jedna tabela wyników dla bazy offline i specyfikacji online.
+  /// Wcześniej pola online renderowały się tylko, gdy modelu nie było
+  /// w bazie; po dopasowaniu do bazy pobrana specyfikacja znikała
+  /// z ekranu. Teraz online wypełnia tę samą tabelę zawsze.
+  Widget _specTable({
+    required HardwareSpec? spec,
+    required String? manufacturer,
+    required String? model,
+    required OnlineSpec? online,
+    required String firmwareValue,
+    required DataSource firmwareSource,
+  }) {
+    final displayManufacturer = spec?.manufacturer ?? manufacturer;
+    final displayModel = spec?.model ?? model;
+    if (displayModel == null) {
+      return const StageNote(
+        'Specyfikacja pojawi się po rozpoznaniu modelu: zaloguj się do '
+        'routera, zrób zdjęcie tabliczki znamionowej albo wybierz model '
+        'ręcznie z bazy poniżej.',
+      );
+    }
+    final onlineFields = online?.fields ?? const <String, String>{};
+    final hasOnlineFields = onlineFields.isNotEmpty;
+    String value(String onlineKey, String? specValue) {
+      final onlineValue = onlineFields[onlineKey];
+      if (onlineValue != null && onlineValue.isNotEmpty) return onlineValue;
+      if (specValue != null && specValue.isNotEmpty) return specValue;
+      return hasOnlineFields
+          ? 'nie podano na stronie producenta'
+          : 'brak danych';
+    }
+
+    final rows = <(String, String)>[
+      ('Producent', displayManufacturer ?? 'nie wykryto'),
+      ('Model', displayModel),
+      ('Oprogramowanie', firmwareValue),
+      if (spec != null || hasOnlineFields) ...[
+        ('Generacja WiFi', value('Generacja WiFi', spec?.wifiGeneration)),
+        ('Pasma i prędkości', value('Pasma i prędkości', spec?.bandsAndSpeeds)),
+        ('Porty LAN/WAN', value('Porty', spec?.ports)),
+        ('PoE', value('PoE', spec?.poe)),
+        ('Zasilanie', value('Zasilanie', spec?.power)),
+        ('Wymiary', value('Wymiary', spec?.dimensions)),
+        (
+          'Domyślny adres panelu',
+          value('Domyślny adres panelu', spec?.defaultPanel),
+        ),
+      ],
+    ];
+    final alreadyInUserDb =
+        displayManufacturer != null &&
+        isUserHardwareSpec(displayManufacturer, displayModel);
+    final canAdd = online != null && hardwareSpecFromOnlineSpec(online) != null;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < rows.length; i++) ...[
+              DataRow(
+                label: rows[i].$1,
+                value: rows[i].$2,
+                source: rows[i].$1 == 'Oprogramowanie'
+                    ? firmwareSource
+                    : rows[i].$1 == 'Producent' || rows[i].$1 == 'Model'
+                    ? DataSource.detected
+                    : DataSource.inferred,
+                detail: rows[i].$1 == 'Model'
+                    ? _loginResult?.boardName == null
+                          ? null
+                          : 'płyta/board: ${_loginResult!.boardName}'
+                    : null,
+              ),
+              if (i != rows.length - 1)
+                const Divider(height: 1, color: navyBorder),
+            ],
+            if (spec?.userAdded == true && spec?.sourceNote != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  spec!.sourceNote!,
+                  style: const TextStyle(color: cyan, fontSize: 13),
+                ),
+              ),
+            if (spec == null && !hasOnlineFields)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                  'Pełnej specyfikacji tego modelu nie ma jeszcze w bazie '
+                  'offline. Możesz pobrać specyfikację online ze strony '
+                  'producenta — specyfikacji nie zgadujemy.',
+                  style: TextStyle(fontSize: 15, height: 1.35),
+                ),
+              ),
+            if (_onlineStatus != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_onlineBusy)
+                      const Padding(
+                        padding: EdgeInsets.only(right: 10, top: 2),
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    Expanded(
+                      child: Text(
+                        _onlineStatus!,
+                        style: const TextStyle(fontSize: 15, height: 1.35),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (online != null) ...[
+              const Divider(height: 1, color: navyBorder),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Pobrane online ze strony producenta, ${online.fetchedAt}',
+                  style: const TextStyle(
+                    color: cyan,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (!hasOnlineFields)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'Specyfikacji nie udało się odczytać automatycznie ze '
+                    'strony producenta. Otwórz stronę producenta poniżej.',
+                    style: TextStyle(fontSize: 15, height: 1.35),
+                  ),
+                ),
+              InkWell(
+                onTap: () => _openUrl(online.sourceUrl),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(
+                    'Źródło: ${online.sourceName}\n${online.sourceUrl}',
+                    style: const TextStyle(
+                      color: cyan,
+                      fontSize: 14,
+                      decoration: TextDecoration.underline,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ),
+              if (canAdd && !alreadyInUserDb)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: FilledButton.icon(
+                    onPressed: () => _addOnlineToUserDb(online),
+                    icon: const Icon(Icons.library_add_outlined),
+                    label: const Text('Dodaj do bazy danych'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                      backgroundColor: green,
+                      foregroundColor: const Color(0xFF04263B),
+                      textStyle: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              if (alreadyInUserDb)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 6),
+                  child: Text(
+                    'Ten model jest w lokalnej bazie danych montera.',
+                    style: TextStyle(color: green, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              CollapsibleSection(
+                title: 'Źródło specyfikacji online',
+                subtitle: 'Dotknij, aby rozwinąć',
+                children: [
+                  for (final link in online.links.where(
+                    (l) => l != online.sourceUrl && isManufacturerUrl(l),
+                  ))
+                    InkWell(
+                      onTap: () => _openUrl(link),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Text(
+                          link,
+                          style: const TextStyle(
+                            color: cyan,
+                            fontSize: 13,
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_onlineDiagnostic != null &&
+                      _onlineDiagnostic!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: SelectableText(
+                          'Wyszukiwanie online:\n$_onlineDiagnostic',
+                          style: const TextStyle(
+                            color: muted,
+                            fontSize: 13,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _onlineBusy
+                        ? null
+                        : () => _fetchOnline(
+                            displayManufacturer ?? '',
+                            displayModel,
+                          ),
+                    icon: _onlineBusy
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.cloud_download_outlined),
+                    label: Text(
+                      _onlineBusy
+                          ? 'Pobieram specyfikację…'
+                          : online == null
+                          ? 'Pobierz specyfikację online'
+                          : 'Odśwież online',
+                    ),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(220, 52),
+                      backgroundColor: cyan,
+                      foregroundColor: const Color(0xFF04263B),
+                      textStyle: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  if (online != null)
+                    OutlinedButton.icon(
+                      onPressed: () => _deleteOnline(
+                        displayManufacturer ?? '',
+                        displayModel,
+                      ),
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Usuń pobraną'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(180, 52),
+                      ),
+                    ),
+                  if (alreadyInUserDb)
+                    OutlinedButton.icon(
+                      onPressed: () => _deleteUserDbEntry(
+                        displayManufacturer,
+                        displayModel,
+                      ),
+                      icon: const Icon(Icons.library_books_outlined),
+                      label: const Text('Usuń z bazy danych'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(220, 52),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (spec != null && online == null)
+              CollapsibleSection(
+                title: 'Źródło specyfikacji',
+                subtitle: 'Dotknij, aby rozwinąć',
+                children: [
+                  DataRow(
+                    label: 'Strona producenta',
+                    value: spec.manufacturerUrl,
+                    source: DataSource.inferred,
+                    detail: spec.userAdded
+                        ? spec.sourceNote
+                        : 'dane producentów, $activeHardwareDbDescription',
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _deleteOnline(String manufacturer, String model) async {
     await LocalStore.set(onlineSpecCacheKey(manufacturer, model), '');
     if (mounted) setState(() => _onlineSpec = null);
@@ -2998,21 +3370,47 @@ class _HardwarePageState extends State<HardwarePage> {
     // panelu WWW: zamiast gołego „nie wykryto” wyjaśniamy, że logowanie
     // odbywa się w aplikacji producenta. To wnioskowanie z rozpoznanego
     // systemu, nie odczyt z panelu.
+    final onlineManufacturer = spec?.manufacturer ?? manufacturer ?? '';
+    final onlineModel = spec?.model ?? model;
+    final onlineKey = onlineModel == null
+        ? null
+        : onlineSpecCacheKey(onlineManufacturer, onlineModel);
+    final onlineSpec =
+        _onlineSpec != null &&
+            (_onlineForKey == onlineKey ||
+                onlineSpecCacheKey(
+                      _onlineSpec!.manufacturer,
+                      _onlineSpec!.model,
+                    ) ==
+                    onlineKey)
+        ? _onlineSpec
+        : null;
     final detectedFirmware = _loginResult?.firmware ?? firmware?.displayName;
-    final appManaged = detectedFirmware == null
+    final onlineFirmware = onlineSpec?.fields['Oprogramowanie'];
+    final appManaged =
+        detectedFirmware == null &&
+            onlineFirmware == null &&
+            spec?.firmware == null
         ? appManagedSystem(spec: spec, manufacturer: manufacturer, model: model)
         : null;
     final firmwareValue =
-        detectedFirmware ?? appManaged?.value ?? 'nie wykryto';
+        detectedFirmware ??
+        onlineFirmware ??
+        spec?.firmware ??
+        appManaged?.value ??
+        (onlineSpec != null
+            ? 'nie podano na stronie producenta'
+            : 'nie wykryto');
     final firmwareSource = detectedFirmware != null
         ? DataSource.detected
-        : appManaged != null
+        : onlineFirmware != null || spec?.firmware != null || appManaged != null
+        ? DataSource.inferred
+        : onlineSpec != null
         ? DataSource.inferred
         : DataSource.noMeasurement;
-    if (spec == null && model != null) {
-      final mfr = manufacturer ?? '';
+    if (onlineModel != null) {
       WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _loadOnlineCache(mfr, model),
+        (_) => _loadOnlineCache(onlineManufacturer, onlineModel),
       );
     }
     final headline =
@@ -3059,7 +3457,10 @@ class _HardwarePageState extends State<HardwarePage> {
               '${_loginResult!.kernel == null ? '' : ' · kernel ${_loginResult!.kernel}'}'
         : firmware != null
         ? 'Oprogramowanie — pewność ${firmware.confidence}: ${firmware.basis}'
-        : appManaged?.explanation;
+        : onlineFirmware != null
+        ? 'Oprogramowanie — odczytane ze strony producenta, '
+              '${onlineSpec!.fetchedAt}: ${onlineSpec.sourceUrl}'
+        : spec?.sourceNote ?? appManaged?.explanation;
     final sourceLines = <String>[
       ?manufacturerDetail,
       ?modelDetail,
@@ -3274,294 +3675,14 @@ class _HardwarePageState extends State<HardwarePage> {
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 8),
-        if (spec != null)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Column(
-                children: [
-                  DataRow(
-                    label: 'Producent i model',
-                    value: spec.displayName,
-                    source: savedSpec != null
-                        ? DataSource.manual
-                        : DataSource.detected,
-                    detail: null,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Oprogramowanie',
-                    value: firmwareValue,
-                    source: firmwareSource,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Generacja WiFi',
-                    value: spec.wifiGeneration,
-                    source: DataSource.inferred,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Pasma i maksymalne prędkości',
-                    value: spec.bandsAndSpeeds,
-                    source: DataSource.inferred,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Porty LAN/WAN',
-                    value: spec.ports,
-                    source: DataSource.inferred,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'PoE',
-                    value: spec.poe ?? 'brak danych',
-                    source: DataSource.inferred,
-                  ),
-                  if (spec.power != null) ...[
-                    const Divider(height: 1, color: navyBorder),
-                    DataRow(
-                      label: 'Zasilanie',
-                      value: spec.power!,
-                      source: DataSource.inferred,
-                    ),
-                  ],
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Domyślny adres panelu',
-                    value: spec.defaultPanel,
-                    source: DataSource.inferred,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  CollapsibleSection(
-                    title: 'Źródło specyfikacji',
-                    subtitle: 'Dotknij, aby rozwinąć',
-                    children: [
-                      DataRow(
-                        label: 'Strona producenta',
-                        value: spec.manufacturerUrl,
-                        source: DataSource.inferred,
-                        detail:
-                            'dane producentów, $activeHardwareDbDescription',
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          )
-        else if (model != null)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  DataRow(
-                    label: 'Producent',
-                    value: manufacturer ?? 'nie wykryto',
-                    source: DataSource.detected,
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Model',
-                    value: model,
-                    source: DataSource.detected,
-                    detail: _loginResult?.boardName == null
-                        ? null
-                        : 'płyta/board: ${_loginResult!.boardName}',
-                  ),
-                  const Divider(height: 1, color: navyBorder),
-                  DataRow(
-                    label: 'Oprogramowanie',
-                    value: firmwareValue,
-                    source: firmwareSource,
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 10),
-                    child: Text(
-                      'Pełnej specyfikacji tego modelu nie ma jeszcze w bazie offline. '
-                      'Powyżej są dane odczytane z routera. Możesz pobrać specyfikację online ze strony producenta albo wybrać najbliższy model ręcznie z wyszukiwarki poniżej — specyfikacji nie zgadujemy.',
-                      style: TextStyle(fontSize: 15, height: 1.35),
-                    ),
-                  ),
-                  if (_onlineStatus != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (_onlineBusy)
-                            const Padding(
-                              padding: EdgeInsets.only(right: 10, top: 2),
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            ),
-                          Expanded(
-                            child: Text(
-                              _onlineStatus!,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (_onlineSpec != null) ...[
-                    const Divider(height: 1, color: navyBorder),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        'Pobrane online ze strony producenta, ${_onlineSpec!.fetchedAt}',
-                        style: const TextStyle(
-                          color: cyan,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (_onlineSpec!.hasFields)
-                      for (final e in _onlineSpec!.fields.entries) ...[
-                        DataRow(
-                          label: e.key,
-                          value: e.value,
-                          source: DataSource.inferred,
-                        ),
-                        const Divider(height: 1, color: navyBorder),
-                      ]
-                    else
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 6),
-                        child: Text(
-                          'Specyfikacji nie udało się odczytać automatycznie ze strony producenta. Otwórz stronę producenta poniżej.',
-                          style: TextStyle(fontSize: 15, height: 1.35),
-                        ),
-                      ),
-                    CollapsibleSection(
-                      title: 'Źródło specyfikacji online',
-                      subtitle: 'Dotknij, aby rozwinąć',
-                      children: [
-                        InkWell(
-                          onTap: () => _openUrl(_onlineSpec!.sourceUrl),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Text(
-                              'Źródło: ${_onlineSpec!.sourceName}\n${_onlineSpec!.sourceUrl}',
-                              style: const TextStyle(
-                                color: cyan,
-                                fontSize: 14,
-                                decoration: TextDecoration.underline,
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        ),
-                        for (final link in _onlineSpec!.links.where(
-                          (l) =>
-                              l != _onlineSpec!.sourceUrl &&
-                              isManufacturerUrl(l),
-                        ))
-                          InkWell(
-                            onTap: () => _openUrl(link),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Text(
-                                link,
-                                style: const TextStyle(
-                                  color: cyan,
-                                  fontSize: 13,
-                                  decoration: TextDecoration.underline,
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (_onlineDiagnostic != null &&
-                            _onlineDiagnostic!.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: SelectableText(
-                                'Wyszukiwanie online:\n$_onlineDiagnostic',
-                                style: const TextStyle(
-                                  color: muted,
-                                  fontSize: 13,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        TextButton.icon(
-                          onPressed: _onlineBusy
-                              ? null
-                              : () => _fetchOnline(manufacturer ?? '', model),
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Odśwież online'),
-                        ),
-                        TextButton.icon(
-                          onPressed: () =>
-                              _deleteOnline(manufacturer ?? '', model),
-                          icon: const Icon(Icons.delete_outline),
-                          label: const Text('Usuń pobraną'),
-                        ),
-                      ],
-                    ),
-                  ] else
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: FilledButton.icon(
-                        onPressed: _onlineBusy
-                            ? null
-                            : () => _fetchOnline(manufacturer ?? '', model),
-                        icon: _onlineBusy
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.cloud_download_outlined),
-                        label: Text(
-                          _onlineBusy
-                              ? 'Pobieram specyfikację…'
-                              : 'Pobierz specyfikację online',
-                        ),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
-                          backgroundColor: cyan,
-                          foregroundColor: const Color(0xFF04263B),
-                          textStyle: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          )
-        else
-          StageNote(
-            appManaged != null
-                ? 'Specyfikacja pojawi się po rozpoznaniu modelu: zrób zdjęcie '
-                      'tabliczki znamionowej albo wybierz model ręcznie z bazy '
-                      'poniżej. ${appManaged.explanation}'
-                : 'Specyfikacja pojawi się po rozpoznaniu modelu: zaloguj się do routera, '
-                      'zrób zdjęcie tabliczki znamionowej albo wybierz model ręcznie z bazy poniżej.',
-          ),
+        _specTable(
+          spec: spec,
+          manufacturer: manufacturer,
+          model: model,
+          online: onlineSpec,
+          firmwareValue: firmwareValue,
+          firmwareSource: firmwareSource,
+        ),
         const SizedBox(height: 12),
         FilledButton.icon(
           onPressed: net?.gateway == null || _checking ? null : _checkPanel,

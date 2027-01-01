@@ -11,6 +11,7 @@ void main() {
     activeHardwareDbDate = hardwareDbDate;
     activeHardwareDbSource = 'wbudowana';
     activeHardwareDbDownloadedAt = null;
+    setUserHardwareDb([]);
   });
 
   group('baza ASUS', () {
@@ -77,6 +78,42 @@ void main() {
       expect(activeHardwareDbSource, 'pobrana z internetu');
       expect(matchHardware('Test Model-3')?.model, 'Model-3');
       expect(matchHardware('ASUS RT-AX58U'), isNull);
+    });
+
+    test('lokalna baza uzytkownika laczy sie i przezywa aktualizacje', () {
+      const entry = HardwareSpec(
+        manufacturer: 'Acme',
+        model: 'Router X1',
+        wifiGeneration: 'WiFi 6',
+        bandsAndSpeeds: '2,4 GHz do 574 Mb/s + 5 GHz do 1201 Mb/s',
+        ports: '4x LAN 1 Gb/s Ethernet',
+        firmware: 'Firmware 1.2.3',
+        userAdded: true,
+        addedAt: '2027-01-01',
+        sourceNote:
+            'dodane przez montera, specyfikacja ze strony producenta, '
+            '2027-01-01',
+        defaultPanel: '192.168.1.1',
+        manufacturerUrl: 'https://example.com/router-x1',
+      );
+      upsertUserHardwareSpec(entry);
+      expect(exactHardwareMatch('Acme Router X1')?.userAdded, isTrue);
+      expect(searchHardware('Acme Router X1').first.model, 'Router X1');
+      expect(matchHardware('Acme Router X1')?.firmware, 'Firmware 1.2.3');
+      // Duplikat dokładnego modelu aktualizuje, nie dubluje.
+      upsertUserHardwareSpec(entry);
+      expect(
+        activeHardwareDb.where((e) => e.displayName == 'Acme Router X1'),
+        hasLength(1),
+      );
+      // Aktualizacja bazy z internetu nie kasuje wpisów użytkownika.
+      activateHardwareDb(
+        parseHardwareDbJson(bundleJson()),
+        source: 'pobrana z internetu',
+      );
+      expect(exactHardwareMatch('Acme Router X1')?.userAdded, isTrue);
+      expect(removeUserHardwareSpec('Acme', 'Router X1'), isTrue);
+      expect(exactHardwareMatch('Acme Router X1'), isNull);
     });
 
     test('odrzuca uszkodzony JSON i podejrzanie małą bazę', () {

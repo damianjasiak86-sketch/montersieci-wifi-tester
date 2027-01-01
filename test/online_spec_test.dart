@@ -340,4 +340,68 @@ void main() {
     expect(result.message, contains('dokładnie'));
     expect(result.diagnostic, contains('Odrzucono stronę producenta'));
   });
+
+  test('online: oprogramowanie i panel trafiaja do pol specyfikacji', () {
+    const html =
+        '<html><head><title>Archer AX55 | TP-Link</title></head><body>'
+        'Wi-Fi 6 2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s '
+        '<p>Firmware: 1.2.3 Build 20270101</p>'
+        '<p>Domyślny adres panelu: 192.168.0.1</p>'
+        '</body></html>';
+    final fields = parseSpecPage(
+      html,
+      manufacturer: 'TP-Link',
+      model: 'Archer AX55',
+      sourceUrl: 'https://www.tp-link.com/pl/archer-ax55/',
+    );
+    expect(fields['Oprogramowanie'], contains('1.2.3'));
+    expect(fields['Domyślny adres panelu'], contains('192.168.0.1'));
+  });
+
+  test('online: wpis do lokalnej bazy wymaga producenta modelu i pola', () {
+    const online = OnlineSpec(
+      manufacturer: 'ASUS',
+      model: 'RT-AX61U',
+      sourceUrl: 'https://www.asus.com/pl/networking/rt-ax61u/techspec/',
+      sourceName: 'RT-AX61U | ASUS',
+      fetchedAt: '2027-01-01',
+      fields: {
+        'Generacja WiFi': 'WiFi 6',
+        'Pasma i prędkości': '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s',
+        'Porty': '4x LAN 1 Gb/s Ethernet',
+        'Oprogramowanie': 'ASUSWRT firmware 3.0.0.4',
+      },
+    );
+    final entry = hardwareSpecFromOnlineSpec(online);
+    expect(entry?.displayName, 'ASUS RT-AX61U');
+    expect(entry?.userAdded, isTrue);
+    expect(entry?.firmware, contains('ASUSWRT'));
+    expect(entry?.sourceNote, contains('dodane przez montera'));
+    expect(entry?.sourceNote, contains('2027-01-01'));
+    expect(
+      hardwareSpecFromOnlineSpec(
+        const OnlineSpec(
+          manufacturer: '',
+          model: 'RT-AX61U',
+          sourceUrl: 'https://www.asus.com/rt-ax61u/',
+          sourceName: 'ASUS',
+          fetchedAt: '2027-01-01',
+          fields: {'Generacja WiFi': 'WiFi 6'},
+        ),
+      ),
+      isNull,
+    );
+    expect(
+      hardwareSpecFromOnlineSpec(
+        const OnlineSpec(
+          manufacturer: 'ASUS',
+          model: 'RT-AX61U',
+          sourceUrl: 'https://www.asus.com/rt-ax61u/',
+          sourceName: 'ASUS',
+          fetchedAt: '2027-01-01',
+        ),
+      ),
+      isNull,
+    );
+  });
 }

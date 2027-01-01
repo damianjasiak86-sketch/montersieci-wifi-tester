@@ -17,6 +17,7 @@ const hardwareDbOnlineUrl =
 const _cacheKey = 'hardwareDb:cacheJson';
 const _cacheAtKey = 'hardwareDb:downloadedAt';
 const _lastCheckKey = 'hardwareDb:lastCheckAt';
+const _userModelsKey = 'hardwareDb:userModelsJson';
 
 class HardwareDbUpdateResult {
   const HardwareDbUpdateResult({
@@ -69,9 +70,7 @@ Future<HardwareDbUpdateResult> updateHardwareDb({
   try {
     final request = await client.getUrl(Uri.parse(url));
     request.headers.set(HttpHeaders.userAgentHeader, 'MonterSieci');
-    final response = await request.close().timeout(
-      const Duration(seconds: 20),
-    );
+    final response = await request.close().timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) {
       return HardwareDbUpdateResult(
         ok: false,
@@ -85,8 +84,7 @@ Future<HardwareDbUpdateResult> updateHardwareDb({
     if (!isNewerHardwareDb(bundle)) {
       return HardwareDbUpdateResult(
         ok: true,
-        message:
-            'Baza sprzętu jest aktualna: $activeHardwareDbDescription.',
+        message: 'Baza sprzętu jest aktualna: $activeHardwareDbDescription.',
       );
     }
     final now = DateTime.now();
@@ -100,8 +98,7 @@ Future<HardwareDbUpdateResult> updateHardwareDb({
     return HardwareDbUpdateResult(
       ok: true,
       updated: true,
-      message:
-          'Pobrano nowszą bazę sprzętu: $activeHardwareDbDescription.',
+      message: 'Pobrano nowszą bazę sprzętu: $activeHardwareDbDescription.',
     );
   } catch (_) {
     return HardwareDbUpdateResult(
@@ -114,4 +111,38 @@ Future<HardwareDbUpdateResult> updateHardwareDb({
   } finally {
     client.close(force: true);
   }
+}
+
+/// Lokalna baza użytkownika: modele dodane przez montera ze specyfikacji
+/// online producenta. Osobny zapis na telefonie — aktualizacja bazy
+/// z internetu jej nie kasuje ani nie nadpisuje.
+Future<void> loadUserHardwareDb() async {
+  final raw = await LocalStore.get(_userModelsKey);
+  if (raw == null || raw.isEmpty) return;
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return;
+    setUserHardwareDb([
+      for (final item in decoded)
+        if (item is Map<String, dynamic>) HardwareSpec.fromJson(item),
+    ]);
+  } catch (_) {
+    // Uszkodzony zapis użytkownika nie blokuje bazy wbudowanej.
+  }
+}
+
+Future<void> _saveUserHardwareDb() => LocalStore.set(
+  _userModelsKey,
+  jsonEncode(userHardwareDb.map((m) => m.toJson()).toList()),
+);
+
+Future<void> addUserHardwareSpec(HardwareSpec spec) async {
+  upsertUserHardwareSpec(spec);
+  await _saveUserHardwareDb();
+}
+
+Future<bool> deleteUserHardwareSpec(String manufacturer, String model) async {
+  final removed = removeUserHardwareSpec(manufacturer, model);
+  if (removed) await _saveUserHardwareDb();
+  return removed;
 }

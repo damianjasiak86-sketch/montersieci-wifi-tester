@@ -378,6 +378,21 @@ Map<String, String> validateSpecFields(
         ok = RegExp(r'\d+\s*(V|A|W)\b', caseSensitive: false).hasMatch(value);
       case 'Wymiary':
         ok = RegExp(r'\d+\s*[×x]\s*\d+', caseSensitive: false).hasMatch(value);
+      case 'Oprogramowanie':
+        ok =
+            !RegExp(
+              r'^(menu|support|download|pobierz|strona główna)\b',
+              caseSensitive: false,
+            ).hasMatch(lower) &&
+            RegExp(
+              r'(firmware|oprogramowan|system operacyjny|routeros|asuswrt|openwrt|luci|sfos|fortios|pan-os|wersja|version|v?\d+\.\d+)',
+              caseSensitive: false,
+            ).hasMatch(value);
+      case 'Domyślny adres panelu':
+        ok = RegExp(
+          r'(\b\d{1,3}(\.\d{1,3}){3}\b|[a-z0-9-]+\.(local|net|com|lan)\b)',
+          caseSensitive: false,
+        ).hasMatch(value);
       default:
         ok = false;
     }
@@ -649,6 +664,30 @@ Map<String, String> parseSpecPage(
     RegExp(r'\d+\s*[×x]\s*\d+\s*[×x]\s*\d+\s*mm'),
   ]);
   if (dims != null) fields['Wymiary'] = dims;
+
+  final firmware = _firstLine(text, [
+    RegExp(
+      r'(firmware|oprogramowanie|system operacyjny|operating system).*(v?\d+\.\d+|routeros|asuswrt|openwrt|luci|sfos|fortios)',
+      caseSensitive: false,
+    ),
+    RegExp(
+      r'\b(RouterOS|ASUSWRT|OpenWrt|LuCI|SFOS|FortiOS)\b.*',
+      caseSensitive: false,
+    ),
+  ]);
+  if (firmware != null) fields['Oprogramowanie'] = firmware;
+
+  final panel = _firstLine(text, [
+    RegExp(
+      r'(domyślny adres|default (ip|address|gateway)|adres panelu|panel administracyjny).*\d{1,3}(\.\d{1,3}){3}',
+      caseSensitive: false,
+    ),
+    RegExp(
+      r'(tplinkwifi\.net|router\.asus\.com|routerlogin\.net|fritz\.box|192\.168\.\d+\.\d+)',
+      caseSensitive: false,
+    ),
+  ]);
+  if (panel != null) fields['Domyślny adres panelu'] = panel;
 
   return validateSpecFields(fields, manufacturer: manufacturer, model: model);
 }
@@ -995,4 +1034,44 @@ Future<OnlineSpecResult> fetchOnlineSpec({
   } finally {
     client.close(force: true);
   }
+}
+
+/// Zamienia pobraną specyfikację online na wpis lokalnej bazy
+/// użytkownika. Wymaga producenta, modelu i choć jednego pola
+/// specyfikacji; pola brakujące zostają „brak danych”, nie zgadywane.
+HardwareSpec? hardwareSpecFromOnlineSpec(OnlineSpec spec, {String? addedAt}) {
+  final manufacturer = spec.manufacturer.trim();
+  final model = spec.model.trim();
+  final fields = validateSpecFields(
+    spec.fields,
+    manufacturer: manufacturer,
+    model: model,
+  );
+  if (manufacturer.isEmpty || model.isEmpty || fields.isEmpty) return null;
+  if (!isManufacturerUrl(
+    spec.sourceUrl,
+    manufacturer: manufacturer,
+    model: model,
+  )) {
+    return null;
+  }
+  String field(String key) => fields[key] ?? 'brak danych';
+  final date = addedAt ?? spec.fetchedAt;
+  return HardwareSpec(
+    manufacturer: manufacturer,
+    model: model,
+    wifiGeneration: field('Generacja WiFi'),
+    bandsAndSpeeds: field('Pasma i prędkości'),
+    ports: field('Porty'),
+    poe: fields['PoE'],
+    power: fields['Zasilanie'],
+    dimensions: fields['Wymiary'],
+    firmware: fields['Oprogramowanie'],
+    userAdded: true,
+    addedAt: date,
+    sourceNote:
+        'dodane przez montera, specyfikacja ze strony producenta, $date',
+    defaultPanel: field('Domyślny adres panelu'),
+    manufacturerUrl: spec.sourceUrl,
+  );
 }

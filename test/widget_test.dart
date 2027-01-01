@@ -7,6 +7,7 @@ import 'package:montersieci_wifi_tester/devices.dart';
 import 'package:montersieci_wifi_tester/main.dart';
 import 'package:montersieci_wifi_tester/hardware_db.dart';
 import 'package:montersieci_wifi_tester/network_info.dart';
+import 'package:montersieci_wifi_tester/online_spec.dart';
 import 'package:montersieci_wifi_tester/router_identity.dart';
 import 'package:montersieci_wifi_tester/score.dart';
 
@@ -455,5 +456,101 @@ void main() {
       find.textContaining('Dokładny model: ASUS RT-AX58U'),
       findsOneWidget,
     );
+  });
+  testWidgets('Sprzet: specyfikacja online w tabeli i przycisk Dodaj do bazy', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    setUserHardwareDb([]);
+    addTearDown(() => setUserHardwareDb([]));
+    const network = CurrentNetwork(
+      ssid: 'Dom',
+      bssid: 'aa:bb:cc:dd:ee:03',
+      gateway: '192.168.1.1',
+    );
+    final identity = RouterNetworkIdentity.fromNetwork(
+      ssid: network.ssid,
+      bssid: network.bssid,
+      gateway: network.gateway,
+    );
+    const online = OnlineSpec(
+      manufacturer: 'ASUS',
+      model: 'RT-AX58U',
+      sourceUrl: 'https://www.asus.com/pl/networking/rt-ax58u/techspec/',
+      sourceName: 'RT-AX58U | ASUS',
+      fetchedAt: '2027-01-01',
+      fields: {
+        'Generacja WiFi': 'WiFi 6',
+        'Pasma i prędkości': '2,4 GHz do 574 Mb/s + 5 GHz do 2402 Mb/s',
+        'Porty': '4x LAN 1 Gb/s Ethernet',
+        'PoE': 'brak',
+        'Zasilanie': '12 V / 1,5 A',
+        'Wymiary': '224 x 160 x 41 mm',
+        'Oprogramowanie': 'ASUSWRT firmware 3.0.0.4',
+        'Domyślny adres panelu': '192.168.1.1',
+      },
+      links: ['https://www.asus.com/pl/networking/rt-ax58u/techspec/'],
+    );
+    final store = <String, String>{
+      identity.primaryStorageKey!: jsonEncode({
+        'manufacturer': 'ASUS',
+        'model': 'RT-AX58U',
+        'manualModel': 'ASUS RT-AX58U',
+        'source': 'wpisane ręcznie przez montera',
+        'identity': identity.toJson(),
+      }),
+      onlineSpecCacheKey('ASUS', 'RT-AX58U'): jsonEncode(online.toJson()),
+    };
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('pl.montersieci/network'),
+          (call) async {
+            switch (call.method) {
+              case 'getString':
+                return store[(call.arguments as Map)['key']];
+              case 'setString':
+                final args = call.arguments as Map;
+                store[args['key'] as String] = args['value'] as String;
+                return null;
+              case 'readArpTable':
+                return <Object?>[];
+              default:
+                return null;
+            }
+          },
+        );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: HardwarePage(network: network, scanResult: null)),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    // Model jest w bazie offline, a mimo to pola online i wiersz
+    // oprogramowania muszą być w tabeli wyników.
+    expect(find.text('Oprogramowanie'), findsWidgets);
+    expect(find.textContaining('ASUSWRT firmware'), findsWidgets);
+    expect(find.textContaining('574 Mb/s'), findsWidgets);
+    expect(find.textContaining('224 x 160'), findsOneWidget);
+    expect(
+      find.textContaining('Pobrane online ze strony producenta'),
+      findsOneWidget,
+    );
+    await tester.scrollUntilVisible(
+      find.text('Dodaj do bazy danych'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Dodaj do bazy danych'), findsOneWidget);
+    await tester.tap(find.text('Dodaj do bazy danych'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('Dodano do bazy danych'), findsWidgets);
+    expect(exactHardwareMatch('ASUS RT-AX58U')?.userAdded, isTrue);
+    expect(store['hardwareDb:userModelsJson'], contains('RT-AX58U'));
+    await tester.pump(const Duration(seconds: 7));
   });
 }
