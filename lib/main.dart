@@ -1558,7 +1558,8 @@ class _DevicesPageState extends State<DevicesPage> {
             Text(
               _progress == null
                   ? 'Sprawdzam adresy w podsieci, usługi SSDP i mDNS…'
-                  : 'Sprawdzone adresy: ${_progress!.checked}/${_progress!.total} '
+                  : '${_progress!.stage}: '
+                        'sprawdzone adresy ${_progress!.checked}/${_progress!.total} '
                         '· znalezione urządzenia: ${_progress!.found}',
               style: const TextStyle(color: muted, fontSize: 15),
             ),
@@ -1570,33 +1571,57 @@ class _DevicesPageState extends State<DevicesPage> {
           if (result != null && !_scanning) ...[
             const SizedBox(height: 12),
             Text(
-              'Znaleziono urządzeń: ${result.devices.length} '
-              '(sprawdzono ${result.checkedHosts} adresów). '
-              '${result.subnetDescription}',
+              '${result.diagnostics.summary} ${result.subnetDescription}',
               style: const TextStyle(color: muted, fontSize: 14),
             ),
             const SizedBox(height: 6),
-            Text(
-              result.diagnostics.summary,
-              style: const TextStyle(color: muted, fontSize: 13, height: 1.35),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () async {
-                  await Clipboard.setData(
-                    ClipboardData(text: result.diagnostics.copyText),
-                  );
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Skopiowano diagnostykę skanu.'),
+            // Diagnostyka zwijana: szczegóły i kopiowanie dopiero po
+            // dotknięciu, żeby ekran trzymał wynik i listę urządzeń.
+            Card(
+              margin: EdgeInsets.zero,
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+                childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                title: const Text(
+                  'Diagnostyka skanu',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text(
+                  'Dotknij, aby rozwinąć i skopiować',
+                  style: TextStyle(color: muted, fontSize: 13),
+                ),
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: SelectableText(
+                      result.diagnostics.copyText,
+                      style: const TextStyle(
+                        color: muted,
+                        fontSize: 13,
+                        height: 1.35,
                       ),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.copy_outlined),
-                label: const Text('Kopiuj diagnostykę skanu'),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: result.diagnostics.copyText),
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Skopiowano diagnostykę skanu.'),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.copy_outlined),
+                      label: const Text('Kopiuj diagnostykę skanu'),
+                    ),
+                  ),
+                ],
               ),
             ),
             if (result.devices.length <= 2)

@@ -170,6 +170,21 @@ String serviceLabel(String service) => switch (service) {
   '_rtsp._tcp' => 'RTSP (mDNS)',
   '_ssh._tcp' => 'SSH (mDNS)',
   '_hap._tcp' => 'HomeKit',
+  '_companion-link._tcp' => 'iPhone/iPad (mDNS)',
+  '_sleep-proxy._udp' => 'iPhone/iPad/Mac (sleep proxy)',
+  '_device-info._tcp' => 'Apple (mDNS)',
+  '_raop._tcp' => 'AirPlay audio',
+  '_spotify-connect._tcp' => 'Spotify Connect',
+  '_androidtvremote2._tcp' => 'Android TV',
+  '_amzn-wplay._tcp' => 'Fire TV',
+  '_workstation._tcp' => 'Komputer (mDNS)',
+  '_scanner._tcp' => 'Skaner (mDNS)',
+  '_uscan._tcp' => 'Skaner (mDNS)',
+  '_pdl-datastream._tcp' => 'Druk sieciowy (mDNS)',
+  '_mqtt._tcp' => 'MQTT (mDNS)',
+  '_matter._tcp' => 'Matter (mDNS)',
+  '_rfb._tcp' => 'VNC (mDNS)',
+  '_sftp-ssh._tcp' => 'SFTP/SSH (mDNS)',
   '_onvif' => 'Kamera ONVIF (WS-Discovery)',
   '_wsd' => 'WS-Discovery',
   _ => service,
@@ -217,8 +232,12 @@ DeviceClassification classifyDevice({
   }
   if (hasPort(9100) ||
       hasPort(631) ||
+      hasPort(515) ||
       hasService('_ipp._tcp') ||
-      hasService('_printer._tcp')) {
+      hasService('_printer._tcp') ||
+      hasService('_pdl-datastream._tcp') ||
+      hasService('_scanner._tcp') ||
+      hasService('_uscan._tcp')) {
     return const DeviceClassification(
       DeviceType.printer,
       'wnioskowane: usługa druku sieciowego (9100/IPP/AirPrint)',
@@ -226,8 +245,12 @@ DeviceClassification classifyDevice({
   }
   if (hasService('_googlecast._tcp') ||
       hasService('_airplay._tcp') ||
+      hasService('_androidtvremote2._tcp') ||
+      hasService('_amzn-wplay._tcp') ||
       hasPort(7000) ||
-      hasPort(8009)) {
+      hasPort(8009) ||
+      hasPort(8001) ||
+      hasPort(3000)) {
     return const DeviceClassification(
       DeviceType.tv,
       'wnioskowane: Chromecast/AirPlay',
@@ -246,13 +269,19 @@ DeviceClassification classifyDevice({
       'wnioskowane: SMB + panel NAS (5000/5001)',
     );
   }
-  if (hasPort(62078)) {
+  if (hasPort(62078) ||
+      hasService('_companion-link._tcp') ||
+      hasService('_sleep-proxy._udp')) {
     return const DeviceClassification(
       DeviceType.phone,
       'wnioskowane: port synchronizacji iPhone/iPad (62078)',
     );
   }
-  if (hasPort(1883) || hasPort(8123) || hasService('_hap._tcp')) {
+  if (hasPort(1883) ||
+      hasPort(8123) ||
+      hasService('_hap._tcp') ||
+      hasService('_mqtt._tcp') ||
+      hasService('_matter._tcp')) {
     return const DeviceClassification(
       DeviceType.iot,
       'wnioskowane: MQTT/Home Assistant/HomeKit',
@@ -561,6 +590,17 @@ const mdnsServiceTypes = [
   '_workstation._tcp',
   '_afpovertcp._tcp',
   '_nfs._tcp',
+  '_companion-link._tcp',
+  '_sleep-proxy._udp',
+  '_scanner._tcp',
+  '_uscan._tcp',
+  '_pdl-datastream._tcp',
+  '_mqtt._tcp',
+  '_matter._tcp',
+  '_rfb._tcp',
+  '_sftp-ssh._tcp',
+  '_ftp._tcp',
+  '_daap._tcp',
 ];
 
 /// Buduje zapytanie DNS PTR o typ usługi mDNS, z bitem QU
@@ -814,6 +854,16 @@ const scanPorts = [
   9100, 631, 62078, 7000, 32400, 5000, 5001, 1883, 8123, //
   21, 23, 135, 3389, 5900, 5060, 8009, 8443, 9000, 10000, 49152,
   548, 1723, 2049, 5061, 7001, 8008, 8291, 8612, 8728, 8883, 9090,
+  // TV/konsola, drukarka, rejestrator, Windows i telefon: porty, na
+  // których te urządzenia odpowiadają, gdy ping i rozgłoszenia milczą.
+  515, 2869, 3000, 34567, 3702, 5357, 5555, 6466, 8001, 8554, 8899,
+];
+
+/// Porty drugiej, wolniejszej próby dla adresów nadal niewidzianych:
+/// najczęstsze usługi domu i firmy, z dłuższym czasem oczekiwania.
+const secondPassPorts = [
+  80, 443, 445, 139, 22, 53, 554, 8080, 9100, 631, 5000, 62078, //
+  7000, 8009, 8000, 37777, 32400, 1883, 8123, 3389,
 ];
 
 class ScanProgress {
@@ -821,10 +871,14 @@ class ScanProgress {
     required this.checked,
     required this.total,
     required this.found,
+    this.stage = 'Skanuję urządzenia',
   });
   final int checked;
   final int total;
   final int found;
+
+  /// Nazwa bieżącego etapu skanu do UI, np. „Druga próba”.
+  final String stage;
 }
 
 /// Liczniki metod skanu do kopiowalnej diagnostyki. Pusty wynik ma
@@ -845,6 +899,11 @@ class ScanDiagnostics {
     this.udpResponses = 0,
     this.llmnrResponses = 0,
     this.foundDevices = 0,
+    this.checkedHosts = 0,
+    this.durationMs = 0,
+    this.secondPassHosts = 0,
+    this.secondPassFound = 0,
+    this.notes = const [],
     this.error,
   });
   final String? phoneIp;
@@ -861,18 +920,47 @@ class ScanDiagnostics {
   final int udpResponses;
   final int llmnrResponses;
   final int foundDevices;
+  final int checkedHosts;
+  final int durationMs;
+
+  /// Adresy sprawdzone drugi raz i urządzenia znalezione dopiero wtedy.
+  final int secondPassHosts;
+  final int secondPassFound;
+
+  /// Powody pominięcia/ograniczenia, np. zakres mniejszy niż podsieć.
+  final List<String> notes;
   final String? error;
 
-  String get summary =>
-      'IP telefonu: ${phoneIp ?? 'nieznane'}, brama: ${gatewayIp ?? 'nieznana'}, '
-      'zakres: ${range ?? 'nieznany'}, znalezione urządzenia: $foundDevices. '
-      'Odpowiedzi: ping $pingReachable, '
-      'ARP $arpEntries, TCP otwarte $tcpOpen, TCP odmowa $tcpRefused, '
-      'SSDP $ssdpResponses, mDNS $mdnsResponses, NetBIOS $netbiosResponses, '
-      'WS-Discovery $wsdResponses, UDP $udpResponses, LLMNR $llmnrResponses.'
-      '${error == null ? '' : ' Błąd: $error'}';
+  String get durationLabel {
+    if (durationMs <= 0) return 'nieznany';
+    final seconds = durationMs / 1000;
+    return '${seconds.toStringAsFixed(seconds < 10 ? 1 : 0)} s';
+  }
 
-  String get copyText => 'Diagnostyka skanu MonterSieci\n$summary';
+  /// Krótka linia na ekran; szczegóły są w zwijanej diagnostyce.
+  String get summary =>
+      'Znaleziono urządzeń: $foundDevices '
+      '(sprawdzono $checkedHosts adresów, czas skanu $durationLabel).';
+
+  String get copyText {
+    final lines = <String>[
+      'Diagnostyka skanu MonterSieci',
+      'IP telefonu: ${phoneIp ?? 'nieznane'}, brama: ${gatewayIp ?? 'nieznana'}',
+      'Zakres skanu: ${range ?? 'nieznany'}, sprawdzone adresy: $checkedHosts',
+      'Znalezione urządzenia: $foundDevices, czas skanu: $durationLabel',
+      'Odpowiedziały urządzenia (unikalne adresy): ping ICMP $pingReachable, '
+          'ARP $arpEntries, SSDP/UPnP $ssdpResponses, mDNS $mdnsResponses, '
+          'NetBIOS $netbiosResponses, WS-Discovery $wsdResponses, '
+          'UDP $udpResponses, LLMNR $llmnrResponses',
+      'Porty TCP: otwarte $tcpOpen, odmowa połączenia $tcpRefused '
+          '(odmowa też dowodzi obecności urządzenia)',
+      'Druga wolniejsza próba: $secondPassHosts adresów, '
+          'znalezione dopiero wtedy: $secondPassFound',
+      for (final note in notes) 'Uwaga: $note',
+      if (error != null) 'Błąd: $error',
+    ];
+    return lines.join('\n');
+  }
 }
 
 class ScanResult {
@@ -981,6 +1069,14 @@ bool isFoundDevice(NetworkDevice d) =>
 List<NetworkDevice> foundDevicesFrom(Map<String, NetworkDevice> byIp) =>
     byIp.values.where(isFoundDevice).toList();
 
+/// Adresy do drugiej, wolniejszej próby: te, których żadna metoda
+/// jeszcze nie wykryła. Urządzenie wykryte choć raz nie wraca do próby
+/// i nie znika z listy.
+List<String> unseenHosts(List<String> hosts, Map<String, NetworkDevice> byIp) =>
+    hosts
+        .where((ip) => !byIp.containsKey(ip) || !isFoundDevice(byIp[ip]!))
+        .toList();
+
 class DeviceScanner {
   bool _cancelled = false;
   void cancel() => _cancelled = true;
@@ -993,6 +1089,7 @@ class DeviceScanner {
     void Function(ScanProgress)? onProgress,
   }) async {
     _cancelled = false;
+    final scanWatch = Stopwatch()..start();
     final subnet = scanSubnetFor(phoneIp, prefixLength);
     if (subnet == null) {
       return ScanResult(
@@ -1034,17 +1131,21 @@ class DeviceScanner {
     var wsdResponses = 0;
     var udpResponses = 0;
     var llmnrResponses = 0;
+    var secondPassHosts = 0;
+    var secondPassFound = 0;
     final pingIps = <String>{};
     final arpIps = <String>{};
     String? scanError;
 
-    void report(int checked) => onProgress?.call(
-      ScanProgress(
-        checked: checked,
-        total: subnet.hosts.length,
-        found: byIp.values.where(_isFound).length,
-      ),
-    );
+    void report(int checked, [String stage = 'Skanuję urządzenia']) =>
+        onProgress?.call(
+          ScanProgress(
+            checked: checked,
+            total: subnet.hosts.length,
+            found: byIp.values.where(_isFound).length,
+            stage: stage,
+          ),
+        );
 
     await LocalStore.setMulticastLock(true);
     try {
@@ -1083,53 +1184,83 @@ class DeviceScanner {
       // ARP przed sweepem: urządzenia już znane systemowi po wcześniejszym
       // ruchu nie mogą zniknąć tylko dlatego, że teraz nie odpowiedzą.
       await mergeArp();
-      report(0);
+      report(0, 'Usługi w sieci i ping');
       await mergePing(subnet.hosts);
       await mergeArp();
-      report(subnet.hosts.length ~/ 3);
+      report(subnet.hosts.length ~/ 3, 'Usługi w sieci i ping');
 
       // 3) NetBIOS NBSTAT unicast do każdego adresu: nazwa komputera
       // Windows i potwierdzenie obecności niezależne od portów TCP.
+      report(subnet.hosts.length ~/ 3, 'Nazwy i usługi UDP');
       netbiosResponses = await _netbiosDiscover(subnet.hosts, deviceFor);
-      udpResponses += await _udpDiscover(subnet.hosts, deviceFor);
+      udpResponses = await _udpDiscover(subnet.hosts, deviceFor);
       await mergeArp();
-      report(subnet.hosts.length ~/ 2);
+      report(subnet.hosts.length ~/ 2, 'Nazwy i usługi UDP');
 
       // 4) Porty TCP do wszystkich adresów, z pulą równoległych połączeń.
       var checked = 0;
+      report(subnet.hosts.length ~/ 2, 'Porty TCP');
       final tcpCounts = await _probeAllHosts(subnet.hosts, deviceFor, (done) {
         checked = done;
-        if (done % 16 == 0 || done == subnet.hosts.length) report(done);
+        if (done % 16 == 0 || done == subnet.hosts.length) {
+          report(done, 'Porty TCP');
+        }
       });
       tcpOpen += tcpCounts.$1;
       tcpRefused += tcpCounts.$2;
-      report(checked);
+      report(checked, 'Porty TCP');
 
       await Future.wait([ssdpFuture, mdnsFuture, wsdFuture]);
       await mergeArp();
 
+      // Późna runda rozgłoszeń: urządzenie uśpione na początku skanu
+      // mogło obudzić się od pingu/TCP i dopiero teraz ogłosić usługi.
+      // Bez tego nasłuchu taka odpowiedź ginęła.
+      if (!_cancelled) {
+        report(subnet.hosts.length, 'Usługi w sieci, druga runda');
+        final late = await Future.wait([
+          _ssdpDiscover(deviceFor),
+          _mdnsDiscover(deviceFor),
+          _wsdDiscover(deviceFor),
+        ]);
+        // Liczniki metod to unikalne adresy; późna runda dokłada tylko
+        // urządzenia, których pierwsza runda nie widziała.
+        ssdpResponses = _countBasis(byIp, 'SSDP/UPnP');
+        mdnsResponses = _countBasis(byIp, 'mDNS');
+        wsdResponses = _countBasis(byIp, 'WS-Discovery');
+        assert(late.length == 3);
+        await mergeArp();
+      }
+
       // 5) Druga, wolniejsza próba tylko dla adresów nadal niewidzianych.
       // Wolne urządzenie/IoT może zgubić pierwszy ping albo odpowiedzieć
       // po dłuższym czasie; jedna próba nie wystarcza do uznania braku.
-      final unseen = subnet.hosts
-          .where((ip) => !byIp.containsKey(ip) || !isFoundDevice(byIp[ip]!))
-          .toList();
+      final unseen = unseenHosts(subnet.hosts, byIp);
+      secondPassHosts = unseen.length;
       if (unseen.isNotEmpty && !_cancelled) {
+        report(subnet.hosts.length, 'Druga wolniejsza próba');
+        final foundBefore = byIp.values.where(_isFound).length;
         await mergePing(unseen);
         await mergeArp();
-        netbiosResponses += await _netbiosDiscover(unseen, deviceFor);
-        udpResponses += await _udpDiscover(unseen, deviceFor);
+        await _netbiosDiscover(unseen, deviceFor);
+        await _udpDiscover(unseen, deviceFor);
+        netbiosResponses = _countBasis(byIp, 'NetBIOS');
+        udpResponses = _countUdpBasis(byIp);
         final retryCounts = await _probeAllHosts(
           unseen,
           deviceFor,
           (_) {},
-          ports: const [80, 443, 445, 139, 22, 53, 554, 8080, 9100, 5000],
+          ports: secondPassPorts,
           timeout: const Duration(milliseconds: 950),
           workers: 96,
         );
         tcpOpen += retryCounts.$1;
         tcpRefused += retryCounts.$2;
+        // Chwila na spóźnione odpowiedzi ARP/UDP po drugiej próbie.
+        await Future<void>.delayed(const Duration(milliseconds: 800));
         await mergeArp();
+        secondPassFound = byIp.values.where(_isFound).length - foundBefore;
+        if (secondPassFound < 0) secondPassFound = 0;
       }
     } catch (e) {
       scanError = '$e';
@@ -1171,6 +1302,18 @@ class DeviceScanner {
     }
 
     sortDevices(found);
+    scanWatch.stop();
+    final notes = <String>[
+      if (subnet.limited)
+        'Zakres skanu jest mniejszy niż prawdziwa podsieć telefonu; '
+            'urządzenia poza zakresem ${subnet.rangeLabel} się nie pokażą.',
+      if (found.length <= 2)
+        'Znaleziono tylko bramę i telefon albo prawie nic: możliwa sieć '
+            'gościnna, izolacja klientów albo inna podsieć/VLAN.',
+      'Uśpione urządzenie, firewall, izolacja klientów albo inna '
+          'podsieć/VLAN mogą ukryć urządzenie; brak na liście nie dowodzi, '
+          'że go nie ma.',
+    ];
     return ScanResult(
       devices: found,
       subnetDescription: subnet.description,
@@ -1191,12 +1334,25 @@ class DeviceScanner {
         udpResponses: udpResponses,
         llmnrResponses: llmnrResponses,
         foundDevices: found.length,
+        checkedHosts: subnet.hosts.length,
+        durationMs: scanWatch.elapsedMilliseconds,
+        secondPassHosts: secondPassHosts,
+        secondPassFound: secondPassFound,
+        notes: notes,
         error: scanError,
       ),
     );
   }
 
   bool _isFound(NetworkDevice d) => isFoundDevice(d);
+
+  /// Unikalne urządzenia wykryte daną metodą, do diagnostyki.
+  int _countBasis(Map<String, NetworkDevice> byIp, String basis) =>
+      byIp.values.where((d) => d.detectionBasis.contains(basis)).length;
+
+  int _countUdpBasis(Map<String, NetworkDevice> byIp) => byIp.values
+      .where((d) => d.detectionBasis.any((b) => b.startsWith('UDP ')))
+      .length;
 
   Future<int> _mergeArpTable(
     NetworkDevice Function(String) deviceFor,
@@ -1225,14 +1381,14 @@ class DeviceScanner {
     NetworkDevice Function(String) deviceFor,
   ) async {
     RawDatagramSocket? socket;
-    var responses = 0;
+    final responders = <String>{};
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
       final sub = socket.listen((event) {
         if (event != RawSocketEvent.read) return;
         final datagram = socket!.receive();
         if (datagram == null) return;
-        responses++;
+        responders.add(datagram.address.address);
         final d = deviceFor(datagram.address.address);
         d.responds = true;
         d.detectionBasis.add('NetBIOS');
@@ -1257,7 +1413,7 @@ class DeviceScanner {
     } finally {
       socket?.close();
     }
-    return responses;
+    return responders.length;
   }
 
   /// Unicast UDP do każdego adresu: DNS (53), SSDP (1900) i mDNS (5353).
@@ -1278,7 +1434,7 @@ class DeviceScanner {
         if (datagram == null) return;
         final ip = datagram.address.address;
         if (!hosts.contains(ip)) return;
-        responders.add('$ip:${datagram.port}');
+        responders.add(ip);
         final d = deviceFor(ip);
         d.responds = true;
         d.detectionBasis.add('UDP ${datagram.port}');
@@ -1310,6 +1466,35 @@ class DeviceScanner {
         'MAN: "ssdp:discover"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n',
       );
       final mdnsQuery = buildMdnsQuery('_http._tcp');
+      // Dodatkowe sondy UDP tylko do odczytu: NTP (123), SNMP (161),
+      // SIP (5060) i WS-Discovery unicast (3702). Odpowiedź z dowolnej
+      // dowodzi obecności, np. telefonu VoIP, drukarki albo kamery,
+      // które nie odpowiadają na DNS/SSDP/mDNS.
+      final ntpQuery = <int>[0x1b, ...List<int>.filled(47, 0)];
+      final snmpQuery = <int>[
+        0x30, 0x26, 0x02, 0x01, 0x00, 0x04, 0x06, //
+        ...'public'.codeUnits,
+        0xa0, 0x19, 0x02, 0x04, 0x4d, 0x53, 0x00, 0x01, 0x02, 0x01, 0x00,
+        0x02, 0x01, 0x00, 0x30, 0x0b, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x06,
+        0x01, 0x02, 0x01, 0x05, 0x00,
+      ];
+      final sipQuery = utf8.encode(
+        'OPTIONS sip:probe SIP/2.0\r\nVia: SIP/2.0/UDP probe\r\n'
+        'Max-Forwards: 0\r\nTo: <sip:probe>\r\nFrom: <sip:probe>\r\n'
+        'Call-ID: montersieci\r\nCSeq: 1 OPTIONS\r\n'
+        'Content-Length: 0\r\n\r\n',
+      );
+      final wsdProbe = utf8.encode(
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
+        'xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing" '
+        'xmlns:wsd="http://schemas.xmlsoap.org/ws/2005/04/discovery">'
+        '<soap:Header>'
+        '<wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</wsa:Action>'
+        '<wsa:MessageID>urn:uuid:montersieci-probe</wsa:MessageID>'
+        '<wsa:To>urn:schemas-xmlsoap-org:ws:2005/04:discovery</wsa:To>'
+        '</soap:Header><soap:Body><wsd:Probe/></soap:Body></soap:Envelope>',
+      );
       for (var round = 0; round < 2; round++) {
         var sent = 0;
         for (final ip in hosts) {
@@ -1318,6 +1503,10 @@ class DeviceScanner {
           socket.send(dnsQuery, address, 53);
           socket.send(ssdpQuery, address, 1900);
           socket.send(mdnsQuery, address, 5353);
+          socket.send(ntpQuery, address, 123);
+          socket.send(snmpQuery, address, 161);
+          socket.send(sipQuery, address, 5060);
+          socket.send(wsdProbe, address, 3702);
           sent++;
           if (sent % 64 == 0) {
             await Future<void>.delayed(const Duration(milliseconds: 25));
@@ -1381,7 +1570,7 @@ class DeviceScanner {
 
   Future<int> _wsdDiscover(NetworkDevice Function(String) deviceFor) async {
     RawDatagramSocket? socket;
-    var responses = 0;
+    final responders = <String>{};
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
       socket.broadcastEnabled = true;
@@ -1392,7 +1581,7 @@ class DeviceScanner {
         final xml = utf8.decode(datagram.data, allowMalformed: true);
         final parsed = parseWsdResponse(xml);
         if (parsed == null) return;
-        responses++;
+        responders.add(datagram.address.address);
         final d = deviceFor(datagram.address.address);
         d.responds = true;
         d.detectionBasis.add('WS-Discovery');
@@ -1423,7 +1612,7 @@ class DeviceScanner {
     } finally {
       socket?.close();
     }
-    return responses;
+    return responders.length;
   }
 
   /// Porty TCP dla wszystkich adresów z pulą maks. 96 równoległych prób,
@@ -1436,9 +1625,12 @@ class DeviceScanner {
     Duration timeout = const Duration(milliseconds: 500),
     int workers = 128,
   }) async {
+    // Kolejność portami, nie adresami: najpierw najczęstszy port do
+    // wszystkich adresów, więc urządzenia pokazują się wcześnie i skan
+    // przerwany roamowaniem mesh nie traci całego wyniku.
     final tasks = <(String, int)>[
-      for (final ip in hosts)
-        for (final port in ports) (ip, port),
+      for (final port in ports)
+        for (final ip in hosts) (ip, port),
     ];
     final remainingPerHost = <String, int>{
       for (final ip in hosts) ip: ports.length,
@@ -1539,6 +1731,10 @@ class DeviceScanner {
         'urn:schemas-upnp-org:device:InternetGatewayDevice:2',
         'urn:schemas-upnp-org:service:WANIPConnection:1',
         'urn:schemas-upnp-org:service:WANPPPConnection:1',
+        'urn:schemas-upnp-org:device:MediaRenderer:1',
+        'urn:schemas-upnp-org:device:MediaServer:1',
+        'urn:schemas-upnp-org:device:Basic:1',
+        'urn:dial-multiscreen-org:service:dial:1',
       ]) {
         final message =
             'M-SEARCH * HTTP/1.1\r\n'
@@ -1590,6 +1786,7 @@ class DeviceScanner {
         if (r.server != null) d.panelServer ??= r.server;
         if (r.location != null) locations[r.location!] = r.fromIp;
       }
+      _ssdpCount = responses.values.map((r) => r.fromIp).toSet().length;
       await Future.wait([
         for (final entry in locations.entries.take(24))
           _fetchUpnpDescription(entry.key, deviceFor(entry.value)),
@@ -1640,7 +1837,7 @@ class DeviceScanner {
 
   Future<int> _mdnsDiscover(NetworkDevice Function(String) deviceFor) async {
     RawDatagramSocket? socket;
-    var responses = 0;
+    final responders = <String>{};
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
       socket.broadcastEnabled = true;
@@ -1650,7 +1847,7 @@ class DeviceScanner {
         if (datagram == null) return;
         final records = parseMdnsResponse(datagram.data);
         if (records.isEmpty) return;
-        responses++;
+        responders.add(datagram.address.address);
         final d = deviceFor(datagram.address.address);
         d.responds = true;
         d.detectionBasis.add('mDNS');
@@ -1693,7 +1890,7 @@ class DeviceScanner {
     } finally {
       socket?.close();
     }
-    return responses;
+    return responders.length;
   }
 }
 
@@ -2983,21 +3180,80 @@ Uri? asusInsecureConnectionUri(String body, Uri base) {
 /// loguje wyzwaniem nonce/cnonce: sha256("user:nonce:password:cnonce").
 String asusSha256Hex(String input) {
   const k = <int>[
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
-    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
-    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
-    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
-    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    0x428a2f98,
+    0x71374491,
+    0xb5c0fbcf,
+    0xe9b5dba5,
+    0x3956c25b,
+    0x59f111f1,
+    0x923f82a4,
+    0xab1c5ed5,
+    0xd807aa98,
+    0x12835b01,
+    0x243185be,
+    0x550c7dc3,
+    0x72be5d74,
+    0x80deb1fe,
+    0x9bdc06a7,
+    0xc19bf174,
+    0xe49b69c1,
+    0xefbe4786,
+    0x0fc19dc6,
+    0x240ca1cc,
+    0x2de92c6f,
+    0x4a7484aa,
+    0x5cb0a9dc,
+    0x76f988da,
+    0x983e5152,
+    0xa831c66d,
+    0xb00327c8,
+    0xbf597fc7,
+    0xc6e00bf3,
+    0xd5a79147,
+    0x06ca6351,
+    0x14292967,
+    0x27b70a85,
+    0x2e1b2138,
+    0x4d2c6dfc,
+    0x53380d13,
+    0x650a7354,
+    0x766a0abb,
+    0x81c2c92e,
+    0x92722c85,
+    0xa2bfe8a1,
+    0xa81a664b,
+    0xc24b8b70,
+    0xc76c51a3,
+    0xd192e819,
+    0xd6990624,
+    0xf40e3585,
+    0x106aa070,
+    0x19a4c116,
+    0x1e376c08,
+    0x2748774c,
+    0x34b0bcb5,
+    0x391c0cb3,
+    0x4ed8aa4a,
+    0x5b9cca4f,
+    0x682e6ff3,
+    0x748f82ee,
+    0x78a5636f,
+    0x84c87814,
+    0x8cc70208,
+    0x90befffa,
+    0xa4506ceb,
+    0xbef9a3f7,
+    0xc67178f2,
   ];
   var h = <int>[
-    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    0x6a09e667,
+    0xbb67ae85,
+    0x3c6ef372,
+    0xa54ff53a,
+    0x510e527f,
+    0x9b05688c,
+    0x1f83d9ab,
+    0x5be0cd19,
   ];
   int rotr(int x, int n) => ((x >> n) | (x << (32 - n))) & 0xffffffff;
   final bytes = <int>[...utf8.encode(input), 0x80];
@@ -3012,8 +3268,11 @@ String asusSha256Hex(String input) {
   for (var chunk = 0; chunk < bytes.length; chunk += 64) {
     for (var i = 0; i < 16; i++) {
       final j = chunk + i * 4;
-      w[i] = (bytes[j] << 24) | (bytes[j + 1] << 16) |
-          (bytes[j + 2] << 8) | bytes[j + 3];
+      w[i] =
+          (bytes[j] << 24) |
+          (bytes[j + 1] << 16) |
+          (bytes[j + 2] << 8) |
+          bytes[j + 3];
     }
     for (var i = 16; i < 64; i++) {
       final s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
@@ -3029,25 +3288,37 @@ String asusSha256Hex(String input) {
       final s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
       final maj = (a & b) ^ (a & c) ^ (b & c);
       final temp2 = (s0 + maj) & 0xffffffff;
-      hh = g; g = f; f = e;
+      hh = g;
+      g = f;
+      f = e;
       e = (d + temp1) & 0xffffffff;
-      d = c; c = b; b = a;
+      d = c;
+      c = b;
+      b = a;
       a = (temp1 + temp2) & 0xffffffff;
     }
     h = [
-      (h[0] + a) & 0xffffffff, (h[1] + b) & 0xffffffff,
-      (h[2] + c) & 0xffffffff, (h[3] + d) & 0xffffffff,
-      (h[4] + e) & 0xffffffff, (h[5] + f) & 0xffffffff,
-      (h[6] + g) & 0xffffffff, (h[7] + hh) & 0xffffffff,
+      (h[0] + a) & 0xffffffff,
+      (h[1] + b) & 0xffffffff,
+      (h[2] + c) & 0xffffffff,
+      (h[3] + d) & 0xffffffff,
+      (h[4] + e) & 0xffffffff,
+      (h[5] + f) & 0xffffffff,
+      (h[6] + g) & 0xffffffff,
+      (h[7] + hh) & 0xffffffff,
     ];
   }
   return h.map((v) => v.toRadixString(16).padLeft(8, '0')).join();
 }
 
 String asusRandomString(int length) {
-  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const chars =
+      'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   final random = Random.secure();
-  return List.generate(length, (_) => chars[random.nextInt(chars.length)]).join();
+  return List.generate(
+    length,
+    (_) => chars[random.nextInt(chars.length)],
+  ).join();
 }
 
 /// Nonce z odpowiedzi get_Nonce.cgi (JSON albo JS), bez logowania wartości.
@@ -3105,20 +3376,20 @@ Uri? asusLocalRedirect(Uri base, String location, String gateway) {
 /// https://192.168.50.1:8443/get_Nonce.cgi. Puste query nie dokłada
 /// samego „?” na końcu adresu.
 Uri asusStageUri(Uri base, String path, [String? query]) => Uri(
-      scheme: base.scheme,
-      host: base.host,
-      port: base.hasPort ? base.port : null,
-      path: path.startsWith('/') ? path : '/$path',
-      query: query == null || query.isEmpty ? null : query,
-    );
+  scheme: base.scheme,
+  host: base.host,
+  port: base.hasPort ? base.port : null,
+  path: path.startsWith('/') ? path : '/$path',
+  query: query == null || query.isEmpty ? null : query,
+);
 
 /// Adres do diagnostyki bez tokenów w zapytaniu i bez pustego „?”.
 String asusSafeDiagUri(Uri uri) => Uri(
-      scheme: uri.scheme,
-      host: uri.host,
-      port: uri.hasPort ? uri.port : null,
-      path: uri.path.isEmpty ? '/' : uri.path,
-    ).toString();
+  scheme: uri.scheme,
+  host: uri.host,
+  port: uri.hasPort ? uri.port : null,
+  path: uri.path.isEmpty ? '/' : uri.path,
+).toString();
 
 /// Treści POST login.cgi ASUSWRT w kolejności prób. Pierwsza jest pełna
 /// jak formularz panelu, druga minimalna z samym login_authorization.
@@ -3223,7 +3494,10 @@ Future<RouterLoginResult?> _loginAsus(
       // wyboru bezpieczne/niebezpieczne i ciasteczka formularza.
       final startUri = asusStageUri(base, '/Main_Login.asp');
       var home = await _panelRequest(
-        client, 'GET', startUri, userAgent: browserUa,
+        client,
+        'GET',
+        startUri,
+        userAgent: browserUa,
         timeout: const Duration(seconds: 15),
         returnError: true,
       );
@@ -3235,7 +3509,10 @@ Future<RouterLoginResult?> _loginAsus(
       if (home == null || home.error != null || home.status >= 400) {
         // Starsze panele mogą nie mieć Main_Login.asp: zapasowo korzeń.
         final rootHome = await _panelRequest(
-          client, 'GET', asusStageUri(base, '/'), userAgent: browserUa,
+          client,
+          'GET',
+          asusStageUri(base, '/'),
+          userAgent: browserUa,
           timeout: const Duration(seconds: 15),
           returnError: true,
         );
@@ -3252,7 +3529,11 @@ Future<RouterLoginResult?> _loginAsus(
         final choice = asusSecureConnectionUri(home!.body, base);
         if (choice != null) {
           detectedAsus = true;
-          final localChoice = asusLocalRedirect(base, choice.toString(), gateway);
+          final localChoice = asusLocalRedirect(
+            base,
+            choice.toString(),
+            gateway,
+          );
           diag.add(
             'ASUS etap ekran wyboru połączenia bezpieczne/niebezpieczne: '
             '${asusSafeDiagUri(base)}, wybieram bezpieczne '
@@ -3260,9 +3541,12 @@ Future<RouterLoginResult?> _loginAsus(
           );
           if (localChoice != null) {
             final secureHome = await _panelRequest(
-              client, 'GET', localChoice, userAgent: browserUa,
-        timeout: const Duration(seconds: 15),
-        returnError: true,
+              client,
+              'GET',
+              localChoice,
+              userAgent: browserUa,
+              timeout: const Duration(seconds: 15),
+              returnError: true,
               headers: home.cookies.isEmpty
                   ? const {}
                   : {'cookie': home.cookies.join('; ')},
@@ -3271,7 +3555,9 @@ Future<RouterLoginResult?> _loginAsus(
               'ASUS etap po wyborze HTTPS: ${asusSafeDiagUri(localChoice)} '
               'status ${secureHome?.status ?? 'brak odpowiedzi'}',
             );
-            if (secureHome != null && secureHome.error == null && secureHome.status < 400) {
+            if (secureHome != null &&
+                secureHome.error == null &&
+                secureHome.status < 400) {
               base = Uri(
                 scheme: localChoice.scheme,
                 host: localChoice.host,
@@ -3291,9 +3577,12 @@ Future<RouterLoginResult?> _loginAsus(
             'niebezpieczne ${asusSafeDiagUri(localInsecure)}',
           );
           final insecureHome = await _panelRequest(
-            client, 'GET', localInsecure, userAgent: browserUa,
-        timeout: const Duration(seconds: 15),
-        returnError: true,
+            client,
+            'GET',
+            localInsecure,
+            userAgent: browserUa,
+            timeout: const Duration(seconds: 15),
+            returnError: true,
           );
           diag.add(
             'ASUS etap po wyborze HTTP: ${asusSafeDiagUri(localInsecure)} '
@@ -3323,9 +3612,12 @@ Future<RouterLoginResult?> _loginAsus(
             '${asusSafeDiagUri(target)}',
           );
           final next = await _panelRequest(
-            client, 'GET', target, userAgent: browserUa,
-        timeout: const Duration(seconds: 15),
-        returnError: true,
+            client,
+            'GET',
+            target,
+            userAgent: browserUa,
+            timeout: const Duration(seconds: 15),
+            returnError: true,
             headers: home.cookies.isEmpty
                 ? const {}
                 : {'cookie': home.cookies.join('; ')},
@@ -3335,7 +3627,11 @@ Future<RouterLoginResult?> _loginAsus(
             '${next?.diagStatus ?? 'brak odpowiedzi'}',
           );
           if (next == null || next.error != null) break;
-          base = Uri(scheme: target.scheme, host: target.host, port: target.port);
+          base = Uri(
+            scheme: target.scheme,
+            host: target.host,
+            port: target.port,
+          );
           home = next;
           continue;
         }
@@ -3347,10 +3643,12 @@ Future<RouterLoginResult?> _loginAsus(
       if (!looksAsus(home)) {
         final loginPageUri = asusStageUri(base, '/Main_Login.asp');
         final loginPage = await _panelRequest(
-          client, 'GET', loginPageUri,
+          client,
+          'GET',
+          loginPageUri,
           userAgent: browserUa,
-        timeout: const Duration(seconds: 15),
-        returnError: true,
+          timeout: const Duration(seconds: 15),
+          returnError: true,
         );
         diag.add(
           'ASUS etap Main_Login.asp: ${asusSafeDiagUri(loginPageUri)} status '
@@ -3369,7 +3667,9 @@ Future<RouterLoginResult?> _loginAsus(
         }
       }
       if (!loginBasesTried.add(base.toString())) {
-        diag.add('ASUS etap logowanie: ${asusSafeDiagUri(base)} już próbowano, pomijam');
+        diag.add(
+          'ASUS etap logowanie: ${asusSafeDiagUri(base)} już próbowano, pomijam',
+        );
         continue;
       }
 
@@ -3378,7 +3678,9 @@ Future<RouterLoginResult?> _loginAsus(
       final requestId = asusRandomString(10);
       final nonceUri = asusStageUri(base, '/get_Nonce.cgi');
       final nonceResp = await _panelRequest(
-        client, 'POST', nonceUri,
+        client,
+        'POST',
+        nonceUri,
         body: jsonEncode({'id': requestId}),
         contentType: ContentType.json,
         userAgent: browserUa,
@@ -3413,7 +3715,9 @@ Future<RouterLoginResult?> _loginAsus(
           : asusLoginBodies(username, password).first;
       final loginUri = asusStageUri(base, loginPath);
       final login = await _panelRequest(
-        client, 'POST', loginUri,
+        client,
+        'POST',
+        loginUri,
         body: loginBody,
         contentType: ContentType('application', 'x-www-form-urlencoded'),
         userAgent: browserUa,
@@ -3437,14 +3741,17 @@ Future<RouterLoginResult?> _loginAsus(
         '${login?.location?.split('?').first ?? 'brak'}',
       );
       if (login == null || login.error != null) {
-        diag.add('ASUS etap $loginPath: brak odpowiedzi (${login?.error ?? 'brak'}), próbuję kolejną drogę panelu');
+        diag.add(
+          'ASUS etap $loginPath: brak odpowiedzi (${login?.error ?? 'brak'}), próbuję kolejną drogę panelu',
+        );
         continue;
       }
       final lower = login.body.toLowerCase();
       final backToLogin =
           lower.contains('main_login.asp') &&
           (lower.contains('location') || lower.contains('href'));
-      final explicitReject = !hasToken &&
+      final explicitReject =
+          !hasToken &&
           (login.status == 401 ||
               lower.contains('incorrect') ||
               lower.contains('invalid username') ||
@@ -3467,16 +3774,19 @@ Future<RouterLoginResult?> _loginAsus(
           final hook = Uri.encodeQueryComponent(hookText);
           final appGetUri = asusStageUri(base, '/appGet.cgi', 'hook=$hook');
           final status = await _panelRequest(
-            client, 'GET', appGetUri,
+            client,
+            'GET',
+            appGetUri,
             userAgent: browserUa,
-        timeout: const Duration(seconds: 15),
-        returnError: true,
+            timeout: const Duration(seconds: 15),
+            returnError: true,
             headers: {
               if (cookieHeader.isNotEmpty) 'cookie': cookieHeader,
               'referer': base.resolve('/index.asp').toString(),
             },
           );
-          final fromAppGet = status == null || status.error != null || status.status >= 400
+          final fromAppGet =
+              status == null || status.error != null || status.status >= 400
               ? null
               : parseAsusWrtAppGet(status.body) ??
                     parsePanelPage(
@@ -3496,16 +3806,19 @@ Future<RouterLoginResult?> _loginAsus(
         if (parsed?.model == null || parsed?.firmware == null) {
           for (final path in const ['/index.asp']) {
             final page = await _panelRequest(
-              client, 'GET', base.resolve(path),
+              client,
+              'GET',
+              base.resolve(path),
               userAgent: browserUa,
-        timeout: const Duration(seconds: 15),
-        returnError: true,
+              timeout: const Duration(seconds: 15),
+              returnError: true,
               headers: {
                 if (cookieHeader.isNotEmpty) 'cookie': cookieHeader,
                 'referer': base.toString(),
               },
             );
-            final fromPage = page == null || page.error != null || page.status >= 400
+            final fromPage =
+                page == null || page.error != null || page.status >= 400
                 ? null
                 : parseAsusWrtAppGet(page.body) ??
                       parsePanelPage(
@@ -3530,10 +3843,12 @@ Future<RouterLoginResult?> _loginAsus(
       // Zamknij sesję; hasło, nonce i ciasteczka nie są zapisywane.
       try {
         await _panelRequest(
-          client, 'GET', base.resolve('/Logout.asp'),
+          client,
+          'GET',
+          base.resolve('/Logout.asp'),
           userAgent: browserUa,
-        timeout: const Duration(seconds: 15),
-        returnError: true,
+          timeout: const Duration(seconds: 15),
+          returnError: true,
           headers: {if (cookieHeader.isNotEmpty) 'cookie': cookieHeader},
         );
       } catch (_) {}
@@ -3554,7 +3869,8 @@ Future<RouterLoginResult?> _loginAsus(
     if (detectedAsus) {
       return const RouterLoginResult(
         basis: 'logowanie ASUSWRT',
-        error: 'Panel ASUS został wykryty, ale nie udało się odczytać '
+        error:
+            'Panel ASUS został wykryty, ale nie udało się odczytać '
             'wersji oprogramowania. Skopiuj diagnostykę rozpoznania '
             'i podeślij ją Mario.',
       );

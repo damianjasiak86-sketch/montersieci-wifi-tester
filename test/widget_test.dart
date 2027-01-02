@@ -574,4 +574,63 @@ void main() {
     expect(store['hardwareDb:userModelsJson'], contains('RT-AX58U'));
     await tester.pump(const Duration(seconds: 7));
   });
+
+  testWidgets('Urzadzenia: diagnostyka skanu zwinieta, rozwijana dotknieciem', (
+    tester,
+  ) async {
+    const network = CurrentNetwork(
+      ssid: 'Klient-5G',
+      ipAddress: '192.168.1.123',
+      prefixLength: 24,
+      gateway: '192.168.1.1',
+    );
+    final device = NetworkDevice(ip: '192.168.1.50')
+      ..responds = true
+      ..detectionBasis.add('wpis ARP po skanie');
+    final result = ScanResult(
+      devices: [device],
+      subnetDescription: 'Skanuję 192.168.1.0/24 (254 adresów).',
+      checkedHosts: 254,
+      networkFingerprint: scanNetworkKeyOf(network),
+      diagnostics: const ScanDiagnostics(
+        phoneIp: '192.168.1.123',
+        gatewayIp: '192.168.1.1',
+        range: '192.168.1.0/24',
+        arpEntries: 3,
+        foundDevices: 1,
+        checkedHosts: 254,
+        durationMs: 30000,
+        secondPassHosts: 250,
+        secondPassFound: 1,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DevicesPage(
+            network: network,
+            scanResult: result,
+            onScanResult: (_) {},
+            onRefreshNetwork: () async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('Znaleziono urządzeń: 1'), findsOneWidget);
+    expect(find.text('Diagnostyka skanu'), findsOneWidget);
+    // Szczegóły i kopiowanie dopiero po rozwinięciu.
+    expect(find.text('Kopiuj diagnostykę skanu'), findsNothing);
+    await tester.tap(find.text('Diagnostyka skanu'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Druga wolniejsza próba'), findsOneWidget);
+    expect(find.text('Kopiuj diagnostykę skanu'), findsOneWidget);
+    // Urządzenie wykryte jedną metodą jest na liście z podstawą.
+    await tester.scrollUntilVisible(
+      find.textContaining('wpis ARP po skanie'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('wpis ARP po skanie'), findsWidgets);
+  });
 }

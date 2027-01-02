@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:montersieci_wifi_tester/devices.dart';
 import 'package:montersieci_wifi_tester/hardware_db.dart';
@@ -460,10 +461,26 @@ void main() {
       pingReachable: 5,
       arpEntries: 6,
       tcpOpen: 3,
+      foundDevices: 7,
+      checkedHosts: 254,
+      durationMs: 42000,
+      secondPassHosts: 240,
+      secondPassFound: 2,
+      notes: ['Uśpione urządzenie może się ukryć.'],
     );
-    expect(d.summary, contains('192.168.68.0/24'));
-    expect(d.summary, contains('ping 5'));
+    // Krótka linia na ekran: wynik, zakres pracy i czas.
+    expect(d.summary, contains('Znaleziono urządzeń: 7'));
+    expect(d.summary, contains('sprawdzono 254 adresów'));
+    expect(d.summary, contains('czas skanu 42 s'));
+    // Szczegóły w kopiowalnej diagnostyce.
     expect(d.copyText, contains('Diagnostyka skanu'));
+    expect(d.copyText, contains('Zakres skanu: 192.168.68.0/24'));
+    expect(d.copyText, contains('ping ICMP 5'));
+    expect(d.copyText, contains('ARP 6'));
+    expect(d.copyText, contains('Porty TCP: otwarte 3'));
+    expect(d.copyText, contains('Druga wolniejsza próba: 240 adresów'));
+    expect(d.copyText, contains('znalezione dopiero wtedy: 2'));
+    expect(d.copyText, contains('Uwaga: Uśpione urządzenie'));
   });
 
   group('laczenie wynikow skanu', () {
@@ -491,13 +508,43 @@ void main() {
       const d = ScanDiagnostics(
         range: '192.168.68.0/24',
         foundDevices: 9,
+        checkedHosts: 254,
         udpResponses: 4,
         llmnrResponses: 1,
       );
-      expect(d.summary, contains('192.168.68.0/24'));
-      expect(d.summary, contains('znalezione urządzenia: 9'));
-      expect(d.summary, contains('UDP 4'));
-      expect(d.summary, contains('LLMNR 1'));
+      expect(d.summary, contains('Znaleziono urządzeń: 9'));
+      expect(d.copyText, contains('192.168.68.0/24'));
+      expect(d.copyText, contains('UDP 4'));
+      expect(d.copyText, contains('LLMNR 1'));
+    });
+
+    test('druga proba tylko dla adresow niewidzianych', () {
+      final byIp = <String, NetworkDevice>{
+        '192.168.1.10': NetworkDevice(ip: '192.168.1.10')
+          ..detectionBasis.add('mDNS'),
+        '192.168.1.11': NetworkDevice(ip: '192.168.1.11'),
+      };
+      final unseen = unseenHosts([
+        '192.168.1.10',
+        '192.168.1.11',
+        '192.168.1.12',
+      ], byIp);
+      expect(unseen, ['192.168.1.11', '192.168.1.12']);
+      // Druga próba obejmuje telefon, TV, drukarkę i kamerę.
+      expect(secondPassPorts, containsAll([62078, 7000, 9100, 554]));
+      expect(scanPorts, containsAll([515, 3000, 5555, 34567]));
+    });
+
+    test('typ z nowych uslug mDNS: telefon, TV, drukarka, IoT', () {
+      DeviceType typeOf(Set<String> services) => classifyDevice(
+        isGateway: false,
+        openPorts: const {},
+        services: services,
+      ).type;
+      expect(typeOf({'_companion-link._tcp'}), DeviceType.phone);
+      expect(typeOf({'_androidtvremote2._tcp'}), DeviceType.tv);
+      expect(typeOf({'_pdl-datastream._tcp'}), DeviceType.printer);
+      expect(typeOf({'_matter._tcp'}), DeviceType.iot);
     });
   });
 
@@ -567,10 +614,7 @@ void main() {
       expect(body, contains('cnonce=cnonce-test'));
       expect(body, contains('id=id-test'));
       expect(body, isNot(contains('sekret')));
-      expect(
-        body,
-        contains(asusSha256Hex('admin:abc123:sekret:cnonce-test')),
-      );
+      expect(body, contains(asusSha256Hex('admin:abc123:sekret:cnonce-test')));
     });
 
     test('ciasteczko sesji HTTPS i przekierowanie AiMesh do bramy', () {
@@ -598,21 +642,31 @@ void main() {
     test('adresy etapów ASUS: pełne ścieżki bez pustego znaku zapytania', () {
       final https = Uri(scheme: 'https', host: '192.168.50.1', port: 8443);
       final http = Uri(scheme: 'http', host: '192.168.50.1', port: 80);
-      expect(asusStageUri(https, '/Main_Login.asp').toString(),
-          'https://192.168.50.1:8443/Main_Login.asp');
-      expect(asusStageUri(https, '/get_Nonce.cgi').toString(),
-          'https://192.168.50.1:8443/get_Nonce.cgi');
-      expect(asusStageUri(https, '/login_v2.cgi').toString(),
-          'https://192.168.50.1:8443/login_v2.cgi');
-      expect(asusStageUri(http, '/login.cgi').toString(),
-          'http://192.168.50.1/login.cgi');
+      expect(
+        asusStageUri(https, '/Main_Login.asp').toString(),
+        'https://192.168.50.1:8443/Main_Login.asp',
+      );
+      expect(
+        asusStageUri(https, '/get_Nonce.cgi').toString(),
+        'https://192.168.50.1:8443/get_Nonce.cgi',
+      );
+      expect(
+        asusStageUri(https, '/login_v2.cgi').toString(),
+        'https://192.168.50.1:8443/login_v2.cgi',
+      );
+      expect(
+        asusStageUri(http, '/login.cgi').toString(),
+        'http://192.168.50.1/login.cgi',
+      );
       final appGet = asusStageUri(
-          https, '/appGet.cgi', 'hook=nvram_get(productid)');
+        https,
+        '/appGet.cgi',
+        'hook=nvram_get(productid)',
+      );
       expect(appGet.path, '/appGet.cgi');
       expect(appGet.query, contains('hook='));
       // Diagnostyka: pełna ścieżka, bez query/tokenów i bez samego „?”.
-      expect(asusSafeDiagUri(appGet),
-          'https://192.168.50.1:8443/appGet.cgi');
+      expect(asusSafeDiagUri(appGet), 'https://192.168.50.1:8443/appGet.cgi');
       expect(asusSafeDiagUri(https), 'https://192.168.50.1:8443/');
       expect(asusSafeDiagUri(https), isNot(endsWith('?')));
     });
