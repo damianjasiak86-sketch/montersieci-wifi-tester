@@ -4229,6 +4229,8 @@ class _ReportPageState extends State<ReportPage> {
   final Map<String, bool> _contents = {
     'Odczyty zasięgu z komentarzami miejsc i porównanie stanu obecnego → po poprawie':
         true,
+    'Mapka pomieszczeń (prostokąty i narożniki) z odczytami i najsłabszymi miejscami':
+        true,
     'Ocena sieci z opisem składników': true,
     'Lista urządzeń w sieci': true,
     'Rozpoznany sprzęt i specyfikacja producenta': true,

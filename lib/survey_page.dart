@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show File, Platform, Socket;
+import 'dart:io' show Platform, Socket;
+import 'dart:math' as math;
 
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'devices.dart' show LocalStore;
@@ -11,11 +11,13 @@ import 'network_info.dart';
 import 'score.dart';
 import 'survey.dart';
 
-// Ekran Pomiar (próba 4.2027): radar zasięgu w czasie rzeczywistym.
+// Ekran Pomiar (próba 5.2027): radar zasięgu w czasie rzeczywistym.
 // Monter trzyma telefon, widzi bieżący odczyt, dotyka „Zapisz odczyt”
-// i może dopisać komentarz miejsca. Bez rysowania pomieszczeń; stary
-// plan/mapa cieplna/mesh/sąsiednie sieci są opcjonalne, schowane niżej.
-// Historia i zapisane pomiary bez zmian. Dane zostają na telefonie.
+// i wybiera pomieszczenie z listy rozwijalnej. Opcjonalna mapka:
+// prostokąty pomieszczeń przesuwane, poszerzane i zwężane uchwytami
+// oraz dokładane narożniki dla precyzyjnego kształtu, np. L.
+// Zdjęcia planu nie ma (zbyt nieprecyzyjne). Mapa cieplna/mesh/
+// sąsiednie sieci opcjonalne, schowane niżej. Dane na telefonie.
 
 const _navy = Color(0xFF081A3D);
 const _navyBorder = Color(0xFF1D3A6E);
@@ -182,9 +184,6 @@ class SurveyPage extends StatelessWidget {
       ),
     );
     if (ok != true) return;
-    if (survey.photoPath != null) {
-      await NetworkService().deleteAppFile(survey.photoPath!);
-    }
     onSurveysChanged(surveys.where((s) => s.id != survey.id).toList());
   }
 
@@ -200,7 +199,9 @@ class SurveyPage extends StatelessWidget {
               'Radar zasięgu: trzymasz telefon i widzisz bieżący odczyt '
               'na żywo. W miejscu, które chcesz zapisać, dotknij '
               '„Zapisz odczyt” i dopisz komentarz, np. „salon przy TV”. '
-              'Nie trzeba rysować pomieszczeń ani planu. Ocena zasięgu '
+              'Mapka pomieszczeń jest opcjonalna: prostokąty można '
+              'przesuwać, poszerzać, zwężać i dokładac narożniki. '
+              'Ocena zasięgu '
               'i martwe strefy powstają z zapisanych odczytów; poniżej '
               '-75 dBm to martwa strefa. Na iPhonie system nie udostępnia '
               'dBm, więc radar pokazuje jakość połączenia. Dane zostają '
@@ -398,7 +399,8 @@ class _SurveyFormDialogState extends State<_SurveyFormDialog> {
   }
 }
 
-/// Dialog nazwy pomieszczenia. Kontroler żyje i umiera razem
+/// Dialog nazwy pomieszczenia: lista rozwijalna typowych
+/// pomieszczeń albo własna nazwa. Kontrolery żyją i umierają razem
 /// z dialogiem, więc animacja zamykania nie używa zwolnionego pola.
 class _RoomNameDialog extends StatefulWidget {
   const _RoomNameDialog({required this.title, this.initial = ''});
@@ -409,7 +411,12 @@ class _RoomNameDialog extends StatefulWidget {
 }
 
 class _RoomNameDialogState extends State<_RoomNameDialog> {
-  late final _controller = TextEditingController(text: widget.initial);
+  late String? _selected = placeOptions.contains(widget.initial)
+      ? widget.initial
+      : null;
+  late final _controller = TextEditingController(
+    text: _selected == null ? widget.initial : '',
+  );
 
   @override
   void dispose() {
@@ -417,20 +424,35 @@ class _RoomNameDialogState extends State<_RoomNameDialog> {
     super.dispose();
   }
 
-  void _submit() => Navigator.pop(context, _controller.text.trim());
+  void _submit() {
+    final own = _controller.text.trim();
+    Navigator.pop(context, own.isNotEmpty ? own : (_selected ?? ''));
+  }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _submit(),
-        decoration: const InputDecoration(
-          labelText: 'Nazwa pomieszczenia',
-          hintText: 'np. Salon, Sypialnia, Kuchnia',
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _PlaceDropdown(
+              value: _selected,
+              onChanged: (value) => setState(() => _selected = value),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _controller,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              decoration: const InputDecoration(
+                labelText: 'Własna nazwa (opcjonalnie)',
+                hintText: 'np. Pokój dzienny',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
         ),
       ),
       actions: [
@@ -447,8 +469,11 @@ class _RoomNameDialogState extends State<_RoomNameDialog> {
 /// Szczegóły punktu pomiarowego z notatką. Kontroler notatki należy
 /// do dialogu, zwracana jest akcja i treść notatki.
 class _PointDetailDialog extends StatefulWidget {
-  const _PointDetailDialog({required this.point});
+  const _PointDetailDialog({required this.point, this.rooms = const []});
   final MeasurePoint point;
+
+  /// Narysowane pomieszczenia, do których można przypisać odczyt.
+  final List<Room> rooms;
   @override
   State<_PointDetailDialog> createState() => _PointDetailDialogState();
 }
@@ -456,6 +481,7 @@ class _PointDetailDialog extends StatefulWidget {
 class _PointDetailDialogState extends State<_PointDetailDialog> {
   late final _split = splitPlaceComment(widget.point.note);
   late String? _place = _split.place;
+  late String? _roomId = widget.point.roomId;
   late final _noteController = TextEditingController(text: _split.comment);
 
   @override
@@ -498,6 +524,30 @@ class _PointDetailDialogState extends State<_PointDetailDialog> {
             if (p.dnsServers.isNotEmpty)
               Text('DNS: ${p.dnsServers.join(', ')}'),
             if (p.security != null) Text('Zabezpieczenia: ${p.security}'),
+            if (widget.rooms.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                key: ValueKey<String?>(_roomId),
+                initialValue: _roomId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Pomieszczenie na mapce',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Bez przypisania do mapki'),
+                  ),
+                  for (final room in widget.rooms)
+                    DropdownMenuItem<String?>(
+                      value: room.id,
+                      child: Text(room.name),
+                    ),
+                ],
+                onChanged: (value) => setState(() => _roomId = value),
+              ),
+            ],
             const SizedBox(height: 12),
             _PlaceDropdown(
               value: _place,
@@ -518,7 +568,11 @@ class _PointDetailDialogState extends State<_PointDetailDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context, (action: 'delete', note: '')),
+          onPressed: () => Navigator.pop(context, (
+            action: 'delete',
+            note: '',
+            roomId: null,
+          )),
           child: const Text('Usuń odczyt'),
         ),
         TextButton(
@@ -529,6 +583,7 @@ class _PointDetailDialogState extends State<_PointDetailDialog> {
           onPressed: () => Navigator.pop(context, (
             action: 'save',
             note: combinePlaceComment(_place, _noteController.text) ?? '',
+            roomId: _roomId,
           )),
           child: const Text('Zapisz komentarz'),
         ),
@@ -696,7 +751,7 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
         id: _newId(),
         time: DateTime.now(),
         roomId: room?.id,
-        roomName: place,
+        roomName: room?.name ?? place,
         x: x,
         y: y,
         note: place,
@@ -735,7 +790,16 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
   /// z pomieszczeniem z listy rozwijalnej i własnym komentarzem.
   Future<void> _saveReading() async {
     final place = combinePlaceComment(_selectedPlace, _commentController.text);
-    await _addPoint(comment: place);
+    Room? drawnRoom;
+    for (final room in survey.rooms) {
+      if (room.hasShape && room.name == _selectedPlace) drawnRoom = room;
+    }
+    await _addPoint(
+      room: drawnRoom,
+      x: drawnRoom?.centerX,
+      y: drawnRoom?.centerY,
+      comment: place,
+    );
     if (!mounted) return;
     _commentController.clear();
     _selectedPlace = null;
@@ -755,11 +819,45 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     return (result == null || result.isEmpty) ? null : result;
   }
 
-  Future<void> _addRoomFromRect(double x, double y, double w, double h) async {
+  void _replaceRoom(Room room, {bool save = true}) {
+    final i = survey.rooms.indexWhere((r) => r.id == room.id);
+    if (i < 0) return;
+    survey.rooms[i] = room;
+    if (save) {
+      _save();
+    } else if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<Room?> _addRoomFromRect(double x, double y, double w, double h) async {
     final name = await _askName('Nowe pomieszczenie');
-    if (name == null) return;
-    survey.rooms.add(Room(id: _newId(), name: name, x: x, y: y, w: w, h: h));
+    if (name == null) return null;
+    final room = Room(id: _newId(), name: name, x: x, y: y, w: w, h: h);
+    survey.rooms.add(room);
+    survey.planKind = PlanKind.drawn;
     _save();
+    return room;
+  }
+
+  /// Przycisk „Dodaj prostokąt”: prostokąt ląduje na środku mapki,
+  /// potem monter przesuwa go i poszerza/zwęża uchwytami.
+  Future<Room?> _addRectangleRoom() async {
+    final name = await _askName('Nowe pomieszczenie');
+    if (name == null) return null;
+    final offset = (survey.rooms.length % 5) * 0.04;
+    final room = Room(
+      id: _newId(),
+      name: name,
+      x: 0.16 + offset,
+      y: 0.18 + offset,
+      w: 0.40,
+      h: 0.34,
+    );
+    survey.rooms.add(room);
+    survey.planKind = PlanKind.drawn;
+    _save();
+    return room;
   }
 
   Future<void> _addRoomFromList() async {
@@ -779,6 +877,16 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
             onPressed: () => Navigator.pop(context, 'point'),
             child: const Text('Zapisz odczyt tutaj'),
           ),
+          if (room.hasShape)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 'addCorner'),
+              child: const Text('Dodaj narożnik'),
+            ),
+          if (room.shapeVertices.length > 3)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 'removeCorner'),
+              child: const Text('Usuń ostatni narożnik'),
+            ),
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context, 'rename'),
             child: const Text('Zmień nazwę'),
@@ -795,14 +903,17 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
       case 'point':
         await _addPoint(
           room: room,
-          x: room.hasRect ? room.x + room.w / 2 : null,
-          y: room.hasRect ? room.y + room.h / 2 : null,
+          x: room.hasShape ? room.centerX : null,
+          y: room.hasShape ? room.centerY : null,
         );
+      case 'addCorner':
+        _replaceRoom(room.withVertexAddedOnLongestEdge());
+      case 'removeCorner':
+        _replaceRoom(room.withoutVertex(room.shapeVertices.length - 1));
       case 'rename':
         final name = await _askName('Zmień nazwę', initial: room.name);
         if (name == null) return;
-        final i = survey.rooms.indexWhere((r) => r.id == room.id);
-        if (i >= 0) survey.rooms[i] = room.copyWith(name: name);
+        _replaceRoom(room.copyWith(name: name), save: false);
         for (var j = 0; j < survey.points.length; j++) {
           if (survey.points[j].roomId == room.id) {
             survey.points[j] = survey.points[j].copyWith(roomName: name);
@@ -813,52 +924,6 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
         survey.rooms.removeWhere((r) => r.id == room.id);
         _save();
     }
-  }
-
-  Future<void> _pickPhoto(ImageSource source) async {
-    // Skalowanie w obu wymiarach i obsługa błędu: na słabym telefonie
-    // (Android 8.1) duże zdjęcie z galerii potrafiło zabić aplikację.
-    XFile? picked;
-    try {
-      picked = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 1920,
-        maxHeight: 1920,
-        imageQuality: 85,
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Nie udało się otworzyć galerii/aparatu. Sprawdź zgodę na '
-            'zdjęcia i aparat w ustawieniach telefonu. Pomiar działa '
-            'dalej bez zdjęcia planu.',
-          ),
-          duration: Duration(seconds: 6),
-        ),
-      );
-      return;
-    }
-    if (picked == null) return; // anulowanie wyboru to nie błąd
-    final stored = await _service.copyToAppStorage(
-      picked.path,
-      'plan-${survey.id}.jpg',
-    );
-    if (stored == null) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Nie udało się zapisać zdjęcia planu na telefonie.'),
-        ),
-      );
-      return;
-    }
-    if (survey.photoPath != null && survey.photoPath != stored) {
-      await _service.deleteAppFile(survey.photoPath!);
-    }
-    survey.photoPath = stored;
-    _save();
   }
 
   Future<void> _scanNearby() async {
@@ -1149,14 +1214,14 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     );
   }
 
-  /// Stary plan/mesh/sąsiednie sieci: opcjonalne, schowane, nie są
-  /// wymagane do pomiaru radarem.
+  /// Mapka pomieszczeń/mesh/sąsiednie sieci: opcjonalne, schowane,
+  /// nie są wymagane do pomiaru radarem.
   Widget _optionalSection() {
     return Card(
       margin: EdgeInsets.zero,
       child: ExpansionTile(
         title: const Text(
-          'Opcjonalnie: plan, mesh i sąsiednie sieci',
+          'Opcjonalnie: mapka, mesh i sąsiednie sieci',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         subtitle: const Text(
@@ -1192,11 +1257,30 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionTitle('Plan pomieszczeń'),
+        const HelpHeader(
+          title: 'Mapka pomieszczeń',
+          fontSize: 18,
+          helpTitle: 'Mapka pomieszczeń',
+          helpText:
+              'Mapka jest opcjonalna, radar działa bez niej. '
+              '„Dodaj prostokąt” stawia pomieszczenie na mapce; '
+              'przeciągasz je palcem, a dużymi uchwytami narożników '
+              'poszerzasz i zwężasz. „Dodaj narożnik” dokłada punkt '
+              'na krawędzi zaznaczonego pomieszczenia — przeciągnij '
+              'go, żeby uzyskać precyzyjny kształt, np. w literę L. '
+              'Narożnik możesz też dodać, dotykając krawędzi '
+              'zaznaczonego pomieszczenia, a usunąć przyciskiem '
+              '„Usuń narożnik”. Kształt zamyka się sam. W trybie '
+              '„Odczyt na mapce” dotknięcie mapki zapisuje odczyt '
+              'w tym miejscu i przypisuje go do pomieszczenia. '
+              'Zapisany odczyt przypiszesz też do pomieszczenia, '
+              'dotykając go na liście odczytów. Najsłabsze miejsce '
+              'ma czerwoną obwódkę na mapce.',
+        ),
+        const SizedBox(height: 8),
         SegmentedButton<PlanKind>(
           segments: const [
             ButtonSegment(value: PlanKind.drawn, label: Text('Rysunek')),
-            ButtonSegment(value: PlanKind.photo, label: Text('Zdjęcie')),
             ButtonSegment(value: PlanKind.list, label: Text('Lista')),
           ],
           selected: {survey.planKind},
@@ -1209,45 +1293,17 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
         if (survey.planKind == PlanKind.list)
           _roomList()
         else ...[
-          if (survey.planKind == PlanKind.photo) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickPhoto(ImageSource.camera),
-                    icon: const Icon(Icons.photo_camera_outlined),
-                    label: const Text('Aparat'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickPhoto(ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library_outlined),
-                    label: const Text('Galeria'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (survey.photoPath == null)
-              const Text(
-                'Dodaj zdjęcie planu (rzut z dokumentacji albo kartka '
-                'z rysunkiem). Punkty i pomieszczenia położysz na zdjęciu.',
-                style: TextStyle(color: _muted),
-              ),
-          ],
           SegmentedButton<_PlanMode>(
             segments: const [
               ButtonSegment(
                 value: _PlanMode.point,
                 icon: Icon(Icons.place_outlined),
-                label: Text('Stawiaj punkty'),
+                label: Text('Odczyt na mapce'),
               ),
               ButtonSegment(
                 value: _PlanMode.room,
                 icon: Icon(Icons.crop_square),
-                label: Text('Rysuj / przesuwaj pokoje'),
+                label: Text('Kształt pomieszczenia'),
               ),
             ],
             selected: {_mode},
@@ -1256,11 +1312,10 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
           const SizedBox(height: 8),
           Text(
             _mode == _PlanMode.point
-                ? 'Dotknij planu tam, gdzie stoisz — punkt zapisze bieżący '
-                      'odczyt sieci.'
-                : 'Przeciągnij palcem, aby narysować pomieszczenie. '
-                      'Przeciągnięcie istniejącego pokoju przesuwa go, '
-                      'przytrzymanie otwiera zmianę nazwy i usuwanie.',
+                ? 'Dotknij mapki tam, gdzie stoisz — odczyt zapisze się '
+                      'w tym miejscu.'
+                : 'Dodaj prostokąt, przeciągaj go i uchwyty narożników. '
+                      'Dotknięcie krawędzi dokłada narożnik.',
             style: const TextStyle(color: _muted, fontSize: 13),
           ),
           const SizedBox(height: 8),
@@ -1277,12 +1332,11 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
               _addPoint(x: x, y: y, room: room);
             },
             onNewRoomRect: _addRoomFromRect,
-            onMoveRoom: (room, x, y) {
-              final i = survey.rooms.indexWhere((r) => r.id == room.id);
-              if (i >= 0) {
-                survey.rooms[i] = room.copyWith(x: x, y: y);
-                _save();
-              }
+            onAddRectangle: _addRectangleRoom,
+            onUpdateRoom: (room, save) => _replaceRoom(room, save: save),
+            onDeleteRoom: (room) {
+              survey.rooms.removeWhere((r) => r.id == room.id);
+              _save();
             },
             onLongPressRoom: _roomActions,
           ),
@@ -1312,7 +1366,8 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 subtitle: Text(
-                  roomResult(room.name, survey.points).label,
+                  '${roomResult(room.name, survey.points).label}'
+                  '${room.hasShape ? ' · narożników: ${room.shapeVertices.length}' : ''}',
                   style: TextStyle(
                     color: rssiColor(
                       roomResult(room.name, survey.points).weakestDbm,
@@ -1328,8 +1383,8 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
                           ? null
                           : () => _addPoint(
                               room: room,
-                              x: room.hasRect ? room.x + room.w / 2 : null,
-                              y: room.hasRect ? room.y + room.h / 2 : null,
+                              x: room.hasShape ? room.centerX : null,
+                              y: room.hasShape ? room.centerY : null,
                             ),
                       icon: const Icon(
                         Icons.add_location_alt_outlined,
@@ -1385,11 +1440,11 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
           SwitchListTile(
             value: _showHeat,
             onChanged: (v) => setState(() => _showHeat = v),
-            title: const Text('Pokaż mapę cieplną na planie'),
+            title: const Text('Pokaż mapę cieplną na mapce'),
             subtitle: Text(
               positioned == 0
                   ? 'Brak punktów z pozycją i RSSI — mapa pojawi się po '
-                        'postawieniu punktów na planie.'
+                        'postawieniu odczytów na mapce.'
                   : positioned < 3
                   ? 'Mapa z $positioned pkt jest orientacyjna — dodaj więcej '
                         'punktów dla wiarygodnego obrazu.'
@@ -1402,7 +1457,7 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
           const Padding(
             padding: EdgeInsets.only(top: 6),
             child: Text(
-              'Przy liście pomieszczeń mapa cieplna nie ma planu — wynik '
+              'Przy liście pomieszczeń mapa cieplna nie ma mapki — wynik '
               'per pokój jest przy pomieszczeniach powyżej.',
               style: TextStyle(color: _muted),
             ),
@@ -1973,10 +2028,14 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     // Jak przy nazwie pomieszczenia: kontroler notatki należy do
     // dialogu (StatefulWidget), nie jest zwalniany w trakcie animacji
     // zamykania.
-    final result = await showDialog<({String action, String note})>(
-      context: context,
-      builder: (_) => _PointDetailDialog(point: p),
-    );
+    final result =
+        await showDialog<({String action, String note, String? roomId})>(
+          context: context,
+          builder: (_) => _PointDetailDialog(
+            point: p,
+            rooms: survey.rooms.where((r) => r.hasShape).toList(),
+          ),
+        );
     if (result == null || !mounted) return;
     if (result.action == 'delete') {
       survey.points.removeWhere((e) => e.id == p.id);
@@ -1984,9 +2043,22 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
     } else if (result.action == 'save') {
       final i = survey.points.indexWhere((e) => e.id == p.id);
       if (i >= 0) {
-        survey.points[i] = result.note.isEmpty
+        Room? assigned;
+        for (final room in survey.rooms) {
+          if (room.id == result.roomId) assigned = room;
+        }
+        var updated = result.note.isEmpty
             ? p.copyWith(clearNote: true)
             : p.copyWith(note: result.note, roomName: result.note);
+        updated = assigned == null
+            ? updated.copyWith(clearRoom: true)
+            : updated.copyWith(
+                roomId: assigned.id,
+                roomName: assigned.name,
+                x: p.hasPosition ? p.x : assigned.centerX,
+                y: p.hasPosition ? p.y : assigned.centerY,
+              );
+        survey.points[i] = updated;
         _save();
       }
     }
@@ -2165,8 +2237,8 @@ class _SurveyDetailPageState extends State<SurveyDetailPage> {
   }
 }
 
-/// Plan pomieszczeń: siatka albo zdjęcie w tle, prostokąty pokoi,
-/// punkty pomiarowe i mapa cieplna IDW. Współrzędne 0..1.
+/// Mapka pomieszczeń: siatka, prostokąty z dokładanymi narożnikami,
+/// odczyty i mapa cieplna IDW. Współrzędne 0..1. Bez zdjęcia planu.
 class _PlanCanvas extends StatefulWidget {
   const _PlanCanvas({
     required this.survey,
@@ -2175,7 +2247,9 @@ class _PlanCanvas extends StatefulWidget {
     required this.nodeFilterBssid,
     required this.onTapPoint,
     required this.onNewRoomRect,
-    required this.onMoveRoom,
+    required this.onAddRectangle,
+    required this.onUpdateRoom,
+    required this.onDeleteRoom,
     required this.onLongPressRoom,
   });
 
@@ -2184,8 +2258,11 @@ class _PlanCanvas extends StatefulWidget {
   final bool showHeat;
   final String? nodeFilterBssid;
   final void Function(double x, double y) onTapPoint;
-  final void Function(double x, double y, double w, double h) onNewRoomRect;
-  final void Function(Room room, double x, double y) onMoveRoom;
+  final Future<Room?> Function(double x, double y, double w, double h)
+  onNewRoomRect;
+  final Future<Room?> Function() onAddRectangle;
+  final void Function(Room room, bool save) onUpdateRoom;
+  final void Function(Room room) onDeleteRoom;
   final void Function(Room room) onLongPressRoom;
 
   @override
@@ -2196,7 +2273,17 @@ class _PlanCanvasState extends State<_PlanCanvas> {
   Offset? _dragStart;
   Offset? _dragCurrent;
   Room? _movingRoom;
-  Offset? _moveGrabOffset;
+  Room? _vertexRoom;
+  int? _vertexIndex;
+  String? _selectedRoomId;
+  int? _selectedVertex;
+
+  Room? get _selectedRoom {
+    for (final room in widget.survey.rooms) {
+      if (room.id == _selectedRoomId && room.hasShape) return room;
+    }
+    return null;
+  }
 
   Offset _normalized(Offset local, Size size) => Offset(
     (local.dx / size.width).clamp(0, 1).toDouble(),
@@ -2211,9 +2298,89 @@ class _PlanCanvasState extends State<_PlanCanvas> {
     return found;
   }
 
+  /// Najbliższy narożnik w zasięgu palca (duże uchwyty, ok. 34 px).
+  ({Room room, int index})? _vertexAt(Offset p, Size size) {
+    ({Room room, int index})? best;
+    var bestDist = 34.0;
+    final rooms = [
+      ?_selectedRoom,
+      ...widget.survey.rooms.where((r) => r.id != _selectedRoomId),
+    ];
+    for (final room in rooms) {
+      final pts = room.shapeVertices;
+      for (var i = 0; i < pts.length; i++) {
+        final dx = (pts[i].x - p.dx) * size.width;
+        final dy = (pts[i].y - p.dy) * size.height;
+        final dist = math.sqrt(dx * dx + dy * dy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = (room: room, index: i);
+        }
+      }
+    }
+    return best;
+  }
+
+  /// Czy dotknięcie jest przy krawędzi zaznaczonego pomieszczenia
+  /// (wtedy dokłada narożnik w tym miejscu krawędzi).
+  bool _nearSelectedEdge(Offset p, Size size) {
+    final room = _selectedRoom;
+    if (room == null) return false;
+    final pts = room.shapeVertices;
+    for (var i = 0; i < pts.length; i++) {
+      final a = pts[i];
+      final b = pts[(i + 1) % pts.length];
+      final ax = a.x * size.width, ay = a.y * size.height;
+      final bx = b.x * size.width, by = b.y * size.height;
+      final px = p.dx * size.width, py = p.dy * size.height;
+      final dx = bx - ax, dy = by - ay;
+      final lenSq = dx * dx + dy * dy;
+      final t = lenSq == 0
+          ? 0.0
+          : (((px - ax) * dx + (py - ay) * dy) / lenSq)
+                .clamp(0.0, 1.0)
+                .toDouble();
+      final qx = ax + dx * t, qy = ay + dy * t;
+      if (math.sqrt((px - qx) * (px - qx) + (py - qy) * (py - qy)) < 26) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _addRectangle() async {
+    final room = await widget.onAddRectangle();
+    if (!mounted || room == null) return;
+    setState(() {
+      _selectedRoomId = room.id;
+      _selectedVertex = null;
+    });
+  }
+
+  void _addCorner() {
+    final room = _selectedRoom;
+    if (room == null) return;
+    final updated = room.withVertexAddedOnLongestEdge();
+    widget.onUpdateRoom(updated, true);
+    setState(() => _selectedVertex = updated.shapeVertices.length - 1);
+  }
+
+  void _removeCorner() {
+    final room = _selectedRoom;
+    if (room == null || room.shapeVertices.length <= 3) return;
+    final index =
+        (_selectedVertex != null &&
+            _selectedVertex! < room.shapeVertices.length)
+        ? _selectedVertex!
+        : room.shapeVertices.length - 1;
+    widget.onUpdateRoom(room.withoutVertex(index), true);
+    setState(() => _selectedVertex = null);
+  }
+
   @override
   Widget build(BuildContext context) {
     final survey = widget.survey;
+    final selected = _selectedRoom;
     final heatPoints = widget.nodeFilterBssid == null
         ? survey.points
         : survey.points
@@ -2223,121 +2390,233 @@ class _PlanCanvasState extends State<_PlanCanvas> {
                     widget.nodeFilterBssid!.toLowerCase(),
               )
               .toList();
-    return AspectRatio(
-      aspectRatio: 4 / 3,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final size = Size(constraints.maxWidth, constraints.maxHeight);
-          Rect? preview;
-          if (_dragStart != null &&
-              _dragCurrent != null &&
-              _movingRoom == null) {
-            preview = Rect.fromPoints(_dragStart!, _dragCurrent!);
-          }
-          return Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFF0A1E42),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: _navyBorder),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: widget.mode == _PlanMode.point
-                  ? (details) {
-                      final p = _normalized(details.localPosition, size);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AspectRatio(
+          aspectRatio: 4 / 3,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final size = Size(constraints.maxWidth, constraints.maxHeight);
+              Rect? preview;
+              if (_dragStart != null &&
+                  _dragCurrent != null &&
+                  _movingRoom == null &&
+                  _vertexRoom == null) {
+                preview = Rect.fromPoints(_dragStart!, _dragCurrent!);
+              }
+              return Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0A1E42),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: _navyBorder),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (details) {
+                    final p = _normalized(details.localPosition, size);
+                    if (widget.mode == _PlanMode.point) {
                       widget.onTapPoint(p.dx, p.dy);
+                      return;
                     }
-                  : null,
-              onLongPressStart: (details) {
-                final p = _normalized(details.localPosition, size);
-                final room = _roomAt(p);
-                if (room != null) widget.onLongPressRoom(room);
-              },
-              onPanStart: widget.mode == _PlanMode.room
-                  ? (details) {
-                      final p = _normalized(details.localPosition, size);
-                      final room = _roomAt(p);
+                    final vertex = _vertexAt(p, size);
+                    if (vertex != null) {
                       setState(() {
-                        _dragStart = p;
-                        _dragCurrent = p;
-                        _movingRoom = room;
-                        _moveGrabOffset = room == null
-                            ? null
-                            : Offset(p.dx - room.x, p.dy - room.y);
+                        _selectedRoomId = vertex.room.id;
+                        _selectedVertex = vertex.index;
                       });
+                      return;
                     }
-                  : null,
-              onPanUpdate: widget.mode == _PlanMode.room
-                  ? (details) {
-                      final p = _normalized(details.localPosition, size);
-                      setState(() => _dragCurrent = p);
-                      final room = _movingRoom;
-                      if (room != null && _moveGrabOffset != null) {
-                        final x = (p.dx - _moveGrabOffset!.dx)
-                            .clamp(0, 1 - room.w)
-                            .toDouble();
-                        final y = (p.dy - _moveGrabOffset!.dy)
-                            .clamp(0, 1 - room.h)
-                            .toDouble();
-                        widget.onMoveRoom(room, x, y);
-                      }
-                    }
-                  : null,
-              onPanEnd: widget.mode == _PlanMode.room
-                  ? (_) {
-                      final start = _dragStart;
-                      final end = _dragCurrent;
-                      final wasMoving = _movingRoom != null;
+                    if (_nearSelectedEdge(p, size) && selected != null) {
+                      final updated = selected.withVertexAddedAt(p.dx, p.dy);
+                      widget.onUpdateRoom(updated, true);
                       setState(() {
-                        _dragStart = null;
-                        _dragCurrent = null;
-                        _movingRoom = null;
-                        _moveGrabOffset = null;
+                        _selectedVertex = updated.shapeVertices.length - 1;
                       });
-                      if (wasMoving || start == null || end == null) return;
-                      final rect = Rect.fromPoints(start, end);
-                      if (rect.width < 0.05 || rect.height < 0.05) return;
-                      widget.onNewRoomRect(
-                        rect.left,
-                        rect.top,
-                        rect.width,
-                        rect.height,
-                      );
+                      return;
                     }
-                  : null,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (survey.planKind == PlanKind.photo &&
-                      survey.photoPath != null)
-                    Image.file(
-                      File(survey.photoPath!),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const Center(
-                        child: Text(
-                          'Nie udało się wczytać zdjęcia planu',
-                          style: TextStyle(color: _orange),
-                        ),
-                      ),
-                    ),
-                  CustomPaint(
+                    final room = _roomAt(p);
+                    setState(() {
+                      _selectedRoomId = room?.id;
+                      _selectedVertex = null;
+                    });
+                  },
+                  onLongPressStart: (details) {
+                    final p = _normalized(details.localPosition, size);
+                    final room = _roomAt(p);
+                    if (room != null) {
+                      setState(() => _selectedRoomId = room.id);
+                      widget.onLongPressRoom(room);
+                    }
+                  },
+                  onPanStart: widget.mode == _PlanMode.room
+                      ? (details) {
+                          final p = _normalized(details.localPosition, size);
+                          final vertex = _vertexAt(p, size);
+                          setState(() {
+                            _dragStart = p;
+                            _dragCurrent = p;
+                            if (vertex != null) {
+                              _vertexRoom = vertex.room;
+                              _vertexIndex = vertex.index;
+                              _selectedRoomId = vertex.room.id;
+                              _selectedVertex = vertex.index;
+                              _movingRoom = null;
+                            } else {
+                              _vertexRoom = null;
+                              _vertexIndex = null;
+                              _movingRoom = _roomAt(p);
+                              if (_movingRoom != null) {
+                                _selectedRoomId = _movingRoom!.id;
+                                _selectedVertex = null;
+                              }
+                            }
+                          });
+                        }
+                      : null,
+                  onPanUpdate: widget.mode == _PlanMode.room
+                      ? (details) {
+                          final p = _normalized(details.localPosition, size);
+                          setState(() => _dragCurrent = p);
+                          final vertexRoom = _vertexRoom;
+                          if (vertexRoom != null && _vertexIndex != null) {
+                            // Poszerzanie/zwężanie uchwytem narożnika.
+                            widget.onUpdateRoom(
+                              vertexRoom.withVertexMoved(
+                                _vertexIndex!,
+                                p.dx,
+                                p.dy,
+                              ),
+                              false,
+                            );
+                            return;
+                          }
+                          final room = _movingRoom;
+                          final start = _dragStart;
+                          if (room != null && start != null) {
+                            widget.onUpdateRoom(
+                              room.movedBy(p.dx - start.dx, p.dy - start.dy),
+                              false,
+                            );
+                          }
+                        }
+                      : null,
+                  onPanEnd: widget.mode == _PlanMode.room
+                      ? (_) async {
+                          final start = _dragStart;
+                          final end = _dragCurrent;
+                          final wasEditing =
+                              _movingRoom != null || _vertexRoom != null;
+                          final editedId = _vertexRoom?.id ?? _movingRoom?.id;
+                          setState(() {
+                            _dragStart = null;
+                            _dragCurrent = null;
+                            _movingRoom = null;
+                            _vertexRoom = null;
+                            _vertexIndex = null;
+                          });
+                          if (wasEditing) {
+                            for (final room in widget.survey.rooms) {
+                              if (room.id == editedId) {
+                                widget.onUpdateRoom(room, true);
+                              }
+                            }
+                            return;
+                          }
+                          if (start == null || end == null) return;
+                          final rect = Rect.fromPoints(start, end);
+                          if (rect.width < 0.05 || rect.height < 0.05) {
+                            return;
+                          }
+                          final room = await widget.onNewRoomRect(
+                            rect.left,
+                            rect.top,
+                            rect.width,
+                            rect.height,
+                          );
+                          if (!mounted || room == null) return;
+                          setState(() {
+                            _selectedRoomId = room.id;
+                            _selectedVertex = null;
+                          });
+                        }
+                      : null,
+                  child: CustomPaint(
                     painter: _PlanPainter(
                       survey: survey,
                       heatPoints: heatPoints,
                       showHeat: widget.showHeat,
                       previewRect: preview,
-                      photoBackground:
-                          survey.planKind == PlanKind.photo &&
-                          survey.photoPath != null,
+                      selectedRoomId: _selectedRoomId,
+                      selectedVertex: _selectedVertex,
                     ),
+                    size: size,
                   ),
-                ],
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (selected != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Zaznaczone: ${selected.name} · '
+              'narożników: ${selected.shapeVertices.length}',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: _addRectangle,
+              icon: const Icon(Icons.crop_square),
+              label: const Text('Dodaj prostokąt'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 52),
+                backgroundColor: _cyan,
+                foregroundColor: const Color(0xFF04263B),
+                textStyle: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
-          );
-        },
-      ),
+            OutlinedButton.icon(
+              onPressed: selected == null ? null : _addCorner,
+              icon: const Icon(Icons.add_circle_outline),
+              label: const Text('Dodaj narożnik'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
+            ),
+            OutlinedButton.icon(
+              onPressed: selected == null || selected.shapeVertices.length <= 3
+                  ? null
+                  : _removeCorner,
+              icon: const Icon(Icons.remove_circle_outline),
+              label: const Text('Usuń narożnik'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
+            ),
+            OutlinedButton.icon(
+              onPressed: selected == null
+                  ? null
+                  : () {
+                      widget.onDeleteRoom(selected);
+                      setState(() {
+                        _selectedRoomId = null;
+                        _selectedVertex = null;
+                      });
+                    },
+              icon: const Icon(Icons.delete_outline, color: _orange),
+              label: const Text('Usuń pomieszczenie'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -2348,14 +2627,16 @@ class _PlanPainter extends CustomPainter {
     required this.heatPoints,
     required this.showHeat,
     required this.previewRect,
-    required this.photoBackground,
+    required this.selectedRoomId,
+    required this.selectedVertex,
   });
 
   final Survey survey;
   final List<MeasurePoint> heatPoints;
   final bool showHeat;
   final Rect? previewRect;
-  final bool photoBackground;
+  final String? selectedRoomId;
+  final int? selectedVertex;
 
   Color _heatColor(double rssi) {
     if (rssi >= goodRssiDbm) return _green;
@@ -2367,20 +2648,22 @@ class _PlanPainter extends CustomPainter {
     return Color.lerp(_red, _yellow, t)!;
   }
 
+  List<MeasurePoint> _roomPoints(Room room) => survey.points
+      .where((p) => p.roomId == room.id || p.roomName == room.name)
+      .toList();
+
   @override
   void paint(Canvas canvas, Size size) {
     Offset at(double x, double y) => Offset(x * size.width, y * size.height);
 
-    if (!photoBackground) {
-      final grid = Paint()
-        ..color = _navyBorder.withValues(alpha: 0.55)
-        ..strokeWidth = 1;
-      for (var i = 1; i < 12; i++) {
-        canvas.drawLine(at(i / 12, 0), at(i / 12, 1), grid);
-      }
-      for (var i = 1; i < 9; i++) {
-        canvas.drawLine(at(0, i / 9), at(1, i / 9), grid);
-      }
+    final grid = Paint()
+      ..color = _navyBorder.withValues(alpha: 0.55)
+      ..strokeWidth = 1;
+    for (var i = 1; i < 12; i++) {
+      canvas.drawLine(at(i / 12, 0), at(i / 12, 1), grid);
+    }
+    for (var i = 1; i < 9; i++) {
+      canvas.drawLine(at(0, i / 9), at(1, i / 9), grid);
     }
 
     if (showHeat) {
@@ -2397,8 +2680,7 @@ class _PlanPainter extends CustomPainter {
             (cy + 0.5) / rows,
           );
           if (value == null) continue;
-          paint.color = _heatColor(value)
-              .withValues(alpha: photoBackground ? 0.45 : 0.55);
+          paint.color = _heatColor(value).withValues(alpha: 0.45);
           canvas.drawRect(
             Rect.fromLTWH(cx * cellW, cy * cellH, cellW + 0.5, cellH + 0.5),
             paint,
@@ -2407,28 +2689,74 @@ class _PlanPainter extends CustomPainter {
       }
     }
 
-    for (final room in survey.rooms.where((r) => r.hasRect)) {
-      final rect = Rect.fromLTWH(
-        room.x * size.width,
-        room.y * size.height,
-        room.w * size.width,
-        room.h * size.height,
-      );
-      canvas.drawRect(rect, Paint()..color = _cyan.withValues(alpha: 0.10));
-      canvas.drawRect(
-        rect,
+    for (final room in survey.rooms.where((r) => r.hasShape)) {
+      final pts = room.shapeVertices;
+      final path = Path()
+        ..moveTo(pts.first.x * size.width, pts.first.y * size.height);
+      for (final v in pts.skip(1)) {
+        path.lineTo(v.x * size.width, v.y * size.height);
+      }
+      path.close();
+      final roomPoints = _roomPoints(room);
+      final rssis = roomPoints.map((p) => p.rssiDbm).whereType<int>().toList();
+      final weakest = rssis.isEmpty ? null : rssis.reduce(math.min);
+      final fill = weakest == null ? _cyan : rssiColor(weakest);
+      final isSelected = room.id == selectedRoomId;
+      canvas.drawPath(path, Paint()..color = fill.withValues(alpha: 0.16));
+      canvas.drawPath(
+        path,
         Paint()
-          ..color = _cyan
+          ..color = isSelected ? Colors.white : _cyan
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
+          ..strokeWidth = isSelected ? 3.5 : 2,
       );
       _drawLabel(
         canvas,
-        room.name,
-        rect.topLeft + const Offset(6, 4),
-        maxWidth: rect.width - 12,
+        weakest == null ? room.name : '${room.name} · $weakest dBm',
+        at(room.left, room.top) + const Offset(6, 4),
+        maxWidth: (room.right - room.left) * size.width - 12,
         bold: true,
       );
+      if (isSelected) {
+        // Środki krawędzi: miejsca dokładania narożnika.
+        for (var i = 0; i < pts.length; i++) {
+          final a = pts[i];
+          final b = pts[(i + 1) % pts.length];
+          final mid = at((a.x + b.x) / 2, (a.y + b.y) / 2);
+          canvas.drawCircle(mid, 7, Paint()..color = _navy);
+          canvas.drawCircle(
+            mid,
+            7,
+            Paint()
+              ..color = _green
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2,
+          );
+          final plus = Paint()
+            ..color = _green
+            ..strokeWidth = 2;
+          canvas.drawLine(
+            mid + const Offset(-4, 0),
+            mid + const Offset(4, 0),
+            plus,
+          );
+          canvas.drawLine(
+            mid + const Offset(0, -4),
+            mid + const Offset(0, 4),
+            plus,
+          );
+        }
+        // Duże uchwyty narożników, wygodne na słabym telefonie.
+        for (var i = 0; i < pts.length; i++) {
+          final center = at(pts[i].x, pts[i].y);
+          canvas.drawCircle(center, 14, Paint()..color = Colors.white);
+          canvas.drawCircle(
+            center,
+            11,
+            Paint()..color = i == selectedVertex ? _orange : _cyan,
+          );
+        }
+      }
     }
 
     if (previewRect != null) {
@@ -2447,8 +2775,38 @@ class _PlanPainter extends CustomPainter {
       );
     }
 
-    for (final p in survey.points.where((p) => p.hasPosition)) {
-      final center = at(p.x!, p.y!);
+    final summary = summarizeReadings(survey.points);
+    final assignedCounts = <String, int>{};
+    for (final p in survey.points) {
+      Offset? center;
+      if (p.hasPosition) {
+        center = at(p.x!, p.y!);
+      } else {
+        Room? room;
+        for (final r in survey.rooms) {
+          if (r.hasShape && (p.roomId == r.id || p.roomName == r.name)) {
+            room = r;
+          }
+        }
+        if (room != null) {
+          final n = assignedCounts[room.id] ?? 0;
+          assignedCounts[room.id] = n + 1;
+          center =
+              at(room.centerX, room.centerY) +
+              Offset((n % 3 - 1) * 24, (n ~/ 3) * 24);
+        }
+      }
+      if (center == null) continue;
+      if (summary.weakest?.id == p.id) {
+        canvas.drawCircle(
+          center,
+          16,
+          Paint()
+            ..color = _red
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3,
+        );
+      }
       canvas.drawCircle(center, 11, Paint()..color = const Color(0xFF06122B));
       canvas.drawCircle(center, 9, Paint()..color = rssiColor(p.rssiDbm));
       if (p.rssiDbm != null) {
@@ -2493,7 +2851,7 @@ class _PlanPainter extends CustomPainter {
   }
 
   @override
-  // Pomiar jest mutowany w miejscu (punkty/pokoje), więc zawsze
+  // Pomiar jest mutowany w miejscu (odczyty/kształty), więc zawsze
   // przerysowujemy przy przebudowie widoku.
   bool shouldRepaint(_PlanPainter old) => true;
 }

@@ -332,13 +332,27 @@ void main() {
       address: 'ul. Testowa 1',
       note: 'dom',
       createdAt: DateTime(2026, 12, 30, 19, 30),
-      planKind: PlanKind.photo,
+      planKind: PlanKind.drawn,
       meshView: true,
       rooms: const [
-        Room(id: 'r1', name: 'Salon', x: 0.1, y: 0.1, w: 0.4, h: 0.5),
+        Room(
+          id: 'r1',
+          name: 'Salon',
+          x: 0.1,
+          y: 0.1,
+          w: 0.4,
+          h: 0.5,
+          vertices: [
+            RoomVertex(0.1, 0.1),
+            RoomVertex(0.5, 0.1),
+            RoomVertex(0.5, 0.35),
+            RoomVertex(0.3, 0.35),
+            RoomVertex(0.3, 0.6),
+            RoomVertex(0.1, 0.6),
+          ],
+        ),
       ],
       points: [point(id: 'p1', x: 0.2, y: 0.3, rssi: -52, room: 'Salon')],
-      photoPath: '/plany/plan-s1.jpg',
       nearby: [nearby()],
       nearbyScannedAt: DateTime(2026, 12, 30, 20),
       meshNodeRooms: {'aa:bb:cc:dd:ee:01': 'Salon'},
@@ -347,14 +361,97 @@ void main() {
       jsonDecode(jsonEncode(survey.toJson())) as Map<String, dynamic>,
     );
     expect(restored.title, 'Kowalski');
-    expect(restored.planKind, PlanKind.photo);
+    expect(restored.planKind, PlanKind.drawn);
     expect(restored.meshView, isTrue);
     expect(restored.rooms.single.name, 'Salon');
+    expect(restored.rooms.single.shapeVertices, hasLength(6));
+    expect(restored.rooms.single.contains(0.2, 0.5), isTrue);
+    expect(restored.rooms.single.contains(0.45, 0.5), isFalse);
     expect(restored.points.single.rssiDbm, -52);
     expect(restored.points.single.x, 0.2);
-    expect(restored.photoPath, '/plany/plan-s1.jpg');
     expect(restored.nearby.single.ssid, 'Sasiad');
     expect(restored.meshNodeRooms['aa:bb:cc:dd:ee:01'], 'Salon');
+  });
+
+  test('stary zapis ze zdjeciem planu wczytuje sie jako rysunek', () {
+    final restored = Survey.fromJson({
+      'id': 'old',
+      'createdAt': '2026-12-30T20:00:00',
+      'planKind': 'photo',
+      'photoPath': '/plany/plan-old.jpg',
+      'rooms': [
+        {'id': 'r', 'name': 'Salon', 'x': 0.1, 'y': 0.1, 'w': 0.4, 'h': 0.3},
+      ],
+      'points': [],
+    });
+    expect(restored.planKind, PlanKind.drawn);
+    expect(restored.rooms.single.shapeVertices, hasLength(4));
+    expect(restored.toJson().containsKey('photoPath'), isFalse);
+  });
+
+  group('mapka: prostokaty i narozniki', () {
+    const rect = Room(id: 'r', name: 'Salon', x: 0.2, y: 0.2, w: 0.4, h: 0.3);
+
+    test('prostokat: przesuwanie, poszerzanie i zwezanie uchwytem', () {
+      expect(rect.shapeVertices, hasLength(4));
+      expect(rect.contains(0.4, 0.35), isTrue);
+      expect(rect.contains(0.7, 0.35), isFalse);
+      final moved = rect.movedBy(0.1, 0.05);
+      expect(moved.left, closeTo(0.3, 0.001));
+      expect(moved.top, closeTo(0.25, 0.001));
+      // Uchwyt prawego dolnego narożnika poszerza prostokąt.
+      final wider = rect.withVertexMoved(2, 0.8, 0.65);
+      expect(wider.right, closeTo(0.8, 0.001));
+      expect(wider.bottom, closeTo(0.65, 0.001));
+      expect(wider.shapeVertices[1].x, closeTo(0.8, 0.001));
+      expect(wider.shapeVertices[3].y, closeTo(0.65, 0.001));
+      expect(wider.area, greaterThan(rect.area));
+      // Ten sam uchwyt do środka zwęża prostokąt.
+      final narrower = rect.withVertexMoved(2, 0.45, 0.4);
+      expect(narrower.area, lessThan(rect.area));
+      // Przesunięcie nie wychodzi poza mapkę.
+      expect(rect.movedBy(2, 2).right, closeTo(1, 0.001));
+    });
+
+    test('dodanie naroznika i ksztalt L', () {
+      final withCorner = rect.withVertexAddedOnLongestEdge();
+      expect(withCorner.shapeVertices, hasLength(5));
+      final onEdge = rect.withVertexAddedAt(0.6, 0.35);
+      expect(onEdge.shapeVertices, hasLength(5));
+      // Kształt L: wycięty prawy dolny róg prostokąta.
+      const lShape = Room(
+        id: 'l',
+        name: 'Salon',
+        vertices: [
+          RoomVertex(0.1, 0.1),
+          RoomVertex(0.7, 0.1),
+          RoomVertex(0.7, 0.35),
+          RoomVertex(0.4, 0.35),
+          RoomVertex(0.4, 0.7),
+          RoomVertex(0.1, 0.7),
+        ],
+      );
+      expect(lShape.contains(0.55, 0.2), isTrue);
+      expect(lShape.contains(0.25, 0.55), isTrue);
+      expect(lShape.contains(0.55, 0.55), isFalse);
+      expect(lShape.area, lessThan(0.6 * 0.6));
+      // Przesunięcie jednego narożnika L nie rusza pozostałych.
+      final bent = lShape.withVertexMoved(3, 0.45, 0.4);
+      expect(bent.shapeVertices[3].x, closeTo(0.45, 0.001));
+      expect(bent.shapeVertices[2].x, closeTo(0.7, 0.001));
+      // Usuwanie narożnika, minimum trójkąt.
+      expect(withCorner.withoutVertex(4).shapeVertices, hasLength(4));
+      const triangle = Room(
+        id: 't',
+        name: 'Hol',
+        vertices: [
+          RoomVertex(0.1, 0.1),
+          RoomVertex(0.5, 0.1),
+          RoomVertex(0.3, 0.5),
+        ],
+      );
+      expect(triangle.withoutVertex(0).shapeVertices, hasLength(3));
+    });
   });
 
   testWidgets('historia pomiarow: pusty stan i nowy pomiar', (tester) async {
@@ -419,11 +516,11 @@ void main() {
     );
     await tester.pump();
     await tester.scrollUntilVisible(
-      find.textContaining('Opcjonalnie: plan'),
+      find.textContaining('Opcjonalnie: mapka'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.textContaining('Opcjonalnie: plan'));
+    await tester.tap(find.textContaining('Opcjonalnie: mapka'));
     await tester.pump(const Duration(milliseconds: 900));
     await tester.scrollUntilVisible(
       find.text('Dodaj pomieszczenie'),
@@ -548,6 +645,75 @@ void main() {
       expect(split.place, 'Salon przy TV');
       expect(split.comment, 'za ścianą');
     });
+  });
+
+  testWidgets('mapka: prostokat, naroznik, bez zdjecia planu', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('pl.montersieci/network'),
+          (call) async => null,
+        );
+    tester.view.physicalSize = const Size(900, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final survey = Survey(
+      id: 's-map',
+      client: 'Test',
+      createdAt: DateTime(2027, 1, 2),
+      planKind: PlanKind.drawn,
+      points: [point(id: 'p1', rssi: -82, note: 'Salon')],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SurveyDetailPage(
+          survey: survey,
+          network: null,
+          onChanged: (_) {},
+          onRefreshNetwork: () async {},
+          onShowScore: (_) {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.textContaining('Opcjonalnie: mapka'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.textContaining('Opcjonalnie: mapka'));
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.scrollUntilVisible(
+      find.text('Dodaj prostokąt'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    // Zdjęcia planu nie ma: brak segmentu i przycisków aparatu/galerii.
+    expect(find.text('Zdjęcie'), findsNothing);
+    expect(find.text('Aparat'), findsNothing);
+    expect(find.text('Galeria'), findsNothing);
+    expect(find.text('Mapka pomieszczeń'), findsWidgets);
+    await tester.ensureVisible(find.text('Dodaj prostokąt'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Dodaj prostokąt'));
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.enterText(find.byType(TextField).last, 'Salon');
+    await tester.tap(find.text('Zapisz'));
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(tester.takeException(), isNull);
+    expect(survey.rooms.single.name, 'Salon');
+    expect(survey.rooms.single.shapeVertices, hasLength(4));
+    expect(find.textContaining('Zaznaczone: Salon'), findsOneWidget);
+    await tester.ensureVisible(find.text('Dodaj narożnik'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Dodaj narożnik'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(survey.rooms.single.shapeVertices, hasLength(5));
+    await tester.tap(find.text('Usuń narożnik'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(survey.rooms.single.shapeVertices, hasLength(4));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets(

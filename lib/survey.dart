@@ -2,28 +2,48 @@ import 'dart:math' as math;
 
 import 'score.dart';
 
-// Etap 3: pomiar zasięgu. Modele i czysta logika (mapa cieplna IDW,
-// składnik zasięgu, grupowanie BSSID węzłów mesh, rekomendacja kanału).
-// Dane pomiarów zostają tylko na telefonie (JSON w LocalStore),
-// zdjęcia planu jako pliki w pamięci aplikacji.
+// Pomiar zasięgu: radar, odczyty i opcjonalna mapka pomieszczeń
+// rysowana prostokątami z dokładanymi narożnikami. Modele i czysta
+// logika (mapa cieplna IDW, składnik zasięgu, grupowanie BSSID węzłów
+// mesh, rekomendacja kanału). Dane pomiarów zostają tylko na
+// telefonie (JSON w LocalStore). Zdjęcia planu nie ma — było zbyt
+// nieprecyzyjne; kształt pomieszczenia monter rysuje sam.
 
-/// Sposób opisania pomieszczeń obiektu.
+/// Sposób opisania pomieszczeń obiektu. Starszy zapis ze zdjęciem
+/// planu wczytuje się jako rysunek — zdjęcia planu już nie ma.
 enum PlanKind {
-  drawn('Rysunek pomieszczeń'),
-  photo('Zdjęcie planu'),
+  drawn('Mapka pomieszczeń'),
   list('Lista pomieszczeń');
 
   const PlanKind(this.label);
   final String label;
 
-  static PlanKind fromName(String? name) => PlanKind.values.firstWhere(
-    (k) => k.name == name,
-    orElse: () => PlanKind.drawn,
+  static PlanKind fromName(String? name) =>
+      name == PlanKind.list.name ? PlanKind.list : PlanKind.drawn;
+}
+
+/// Narożnik kształtu pomieszczenia; współrzędne znormalizowane 0..1.
+class RoomVertex {
+  const RoomVertex(this.x, this.y);
+
+  final double x;
+  final double y;
+
+  Map<String, Object?> toJson() => {'x': x, 'y': y};
+
+  factory RoomVertex.fromJson(Map<String, dynamic> j) => RoomVertex(
+    ((j['x'] as num?)?.toDouble() ?? 0).clamp(0, 1).toDouble(),
+    ((j['y'] as num?)?.toDouble() ?? 0).clamp(0, 1).toDouble(),
   );
 }
 
-/// Prostokąt pomieszczenia na planie; współrzędne znormalizowane 0..1.
-/// Dla listy pomieszczeń bez rysunku x/y/w/h są zerowe.
+/// Pomieszczenie na mapce: prostokąt, który monter przesuwa,
+/// poszerza i zwęża uchwytami narożników, oraz może dokładac
+/// kolejne narożniki na krawędziach, żeby uzyskać precyzyjny
+/// kształt, np. w literę L. Kształt zamyka się automatycznie
+/// (ostatni narożnik łączy się z pierwszym). Dla listy pomieszczeń
+/// bez rysunku kształt jest pusty. Starsze prostokąty x/y/w/h
+/// wczytują się jako cztery narożniki.
 class Room {
   const Room({
     required this.id,
@@ -32,6 +52,7 @@ class Room {
     this.y = 0,
     this.w = 0,
     this.h = 0,
+    this.vertices = const [],
   });
 
   final String id;
@@ -40,38 +61,241 @@ class Room {
   final double y;
   final double w;
   final double h;
+  final List<RoomVertex> vertices;
 
   bool get hasRect => w > 0 && h > 0;
-  bool contains(double px, double py) =>
-      hasRect && px >= x && px <= x + w && py >= y && py <= y + h;
 
-  Room copyWith({String? name, double? x, double? y, double? w, double? h}) =>
-      Room(
-        id: id,
-        name: name ?? this.name,
-        x: x ?? this.x,
-        y: y ?? this.y,
-        w: w ?? this.w,
-        h: h ?? this.h,
-      );
+  /// Narożniki kształtu: zapisane albo rogi starszego prostokąta.
+  List<RoomVertex> get shapeVertices {
+    if (vertices.length >= 3) return vertices;
+    if (!hasRect) return const [];
+    return [
+      RoomVertex(x, y),
+      RoomVertex(x + w, y),
+      RoomVertex(x + w, y + h),
+      RoomVertex(x, y + h),
+    ];
+  }
+
+  bool get hasShape => shapeVertices.length >= 3;
+
+  double get left =>
+      hasShape ? shapeVertices.map((v) => v.x).reduce(math.min) : x;
+  double get top =>
+      hasShape ? shapeVertices.map((v) => v.y).reduce(math.min) : y;
+  double get right =>
+      hasShape ? shapeVertices.map((v) => v.x).reduce(math.max) : x + w;
+  double get bottom =>
+      hasShape ? shapeVertices.map((v) => v.y).reduce(math.max) : y + h;
+  double get centerX => (left + right) / 2;
+  double get centerY => (top + bottom) / 2;
+
+  /// Czy punkt (0..1) leży w kształcie pomieszczenia (też w L).
+  bool contains(double px, double py) {
+    final pts = shapeVertices;
+    if (pts.length < 3) return false;
+    var inside = false;
+    for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      final xi = pts[i].x, yi = pts[i].y;
+      final xj = pts[j].x, yj = pts[j].y;
+      if ((yi > py) != (yj > py) &&
+          px < (xj - xi) * (py - yi) / (yj - yi) + xi) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  /// Pole kształtu (shoelace); kształt L ma mniejsze pole niż
+  /// prostokąt o tych samych wymiarach zewnętrznych.
+  double get area {
+    final pts = shapeVertices;
+    if (pts.length < 3) return 0;
+    var sum = 0.0;
+    for (var i = 0; i < pts.length; i++) {
+      final a = pts[i];
+      final b = pts[(i + 1) % pts.length];
+      sum += a.x * b.y - b.x * a.y;
+    }
+    return sum.abs() / 2;
+  }
+
+  bool get _isRectangle {
+    final pts = shapeVertices;
+    if (pts.length != 4) return false;
+    for (var i = 0; i < 4; i++) {
+      final a = pts[i];
+      final b = pts[(i + 1) % 4];
+      if ((a.x - b.x).abs() > 0.001 && (a.y - b.y).abs() > 0.001) {
+        return false;
+      }
+    }
+    return area > 0.0001;
+  }
+
+  Room _withVertices(List<RoomVertex> pts, {String? name}) {
+    if (pts.length < 3) {
+      return Room(id: id, name: name ?? this.name);
+    }
+    final minX = pts.map((v) => v.x).reduce(math.min);
+    final minY = pts.map((v) => v.y).reduce(math.min);
+    final maxX = pts.map((v) => v.x).reduce(math.max);
+    final maxY = pts.map((v) => v.y).reduce(math.max);
+    return Room(
+      id: id,
+      name: name ?? this.name,
+      x: minX,
+      y: minY,
+      w: maxX - minX,
+      h: maxY - minY,
+      vertices: pts,
+    );
+  }
+
+  Room copyWith({
+    String? name,
+    double? x,
+    double? y,
+    double? w,
+    double? h,
+    List<RoomVertex>? vertices,
+  }) {
+    if (vertices != null) return _withVertices(vertices, name: name);
+    if (hasShape && x == null && y == null && w == null && h == null) {
+      return _withVertices(shapeVertices, name: name);
+    }
+    return Room(
+      id: id,
+      name: name ?? this.name,
+      x: x ?? this.x,
+      y: y ?? this.y,
+      w: w ?? this.w,
+      h: h ?? this.h,
+      vertices: this.vertices,
+    );
+  }
+
+  /// Przesunięcie całego kształtu; kształt nie wychodzi poza mapkę.
+  Room movedBy(double dx, double dy) {
+    final pts = shapeVertices;
+    if (pts.length < 3) return this;
+    final shiftX = dx.clamp(-left, 1 - right).toDouble();
+    final shiftY = dy.clamp(-top, 1 - bottom).toDouble();
+    return _withVertices([
+      for (final v in pts) RoomVertex(v.x + shiftX, v.y + shiftY),
+    ]);
+  }
+
+  /// Przesunięcie narożnika palcem. Dla prostokąta narożnik
+  /// poszerza/zwęża prostokąt (sąsiednie narożniki idą za nim),
+  /// dla kształtu z dokładanymi narożnikami przesuwa się tylko
+  /// ten jeden punkt.
+  Room withVertexMoved(int index, double nx, double ny) {
+    final pts = [...shapeVertices];
+    if (index < 0 || index >= pts.length) return this;
+    final cx = nx.clamp(0.0, 1.0).toDouble();
+    final cy = ny.clamp(0.0, 1.0).toDouble();
+    if (_isRectangle) {
+      final old = pts[index];
+      for (var i = 0; i < pts.length; i++) {
+        pts[i] = RoomVertex(
+          (pts[i].x - old.x).abs() < 0.001 ? cx : pts[i].x,
+          (pts[i].y - old.y).abs() < 0.001 ? cy : pts[i].y,
+        );
+      }
+    } else {
+      pts[index] = RoomVertex(cx, cy);
+    }
+    return _withVertices(pts);
+  }
+
+  /// Dokłada narożnik na najbliższej krawędzi, w miejscu
+  /// dotknięcia rzutowanym na tę krawędź.
+  Room withVertexAddedAt(double px, double py) {
+    final pts = shapeVertices;
+    if (pts.length < 3) return this;
+    var bestEdge = 0;
+    var bestDist = double.infinity;
+    var bestPoint = pts.first;
+    for (var i = 0; i < pts.length; i++) {
+      final a = pts[i];
+      final b = pts[(i + 1) % pts.length];
+      final dx = b.x - a.x;
+      final dy = b.y - a.y;
+      final lenSq = dx * dx + dy * dy;
+      final t = lenSq == 0
+          ? 0.0
+          : (((px - a.x) * dx + (py - a.y) * dy) / lenSq)
+                .clamp(0.05, 0.95)
+                .toDouble();
+      final q = RoomVertex(a.x + dx * t, a.y + dy * t);
+      final dist = (px - q.x) * (px - q.x) + (py - q.y) * (py - q.y);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestEdge = i;
+        bestPoint = q;
+      }
+    }
+    final next = [...pts]..insert(bestEdge + 1, bestPoint);
+    return _withVertices(next);
+  }
+
+  /// Dokłada narożnik na środku najdłuższej krawędzi — przycisk
+  /// „Dodaj narożnik”, potem monter przeciąga go palcem.
+  Room withVertexAddedOnLongestEdge() {
+    final pts = shapeVertices;
+    if (pts.length < 3) return this;
+    var bestEdge = 0;
+    var bestLen = -1.0;
+    for (var i = 0; i < pts.length; i++) {
+      final a = pts[i];
+      final b = pts[(i + 1) % pts.length];
+      final len = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
+      if (len > bestLen) {
+        bestLen = len;
+        bestEdge = i;
+      }
+    }
+    final a = pts[bestEdge];
+    final b = pts[(bestEdge + 1) % pts.length];
+    final next = [...pts]
+      ..insert(bestEdge + 1, RoomVertex((a.x + b.x) / 2, (a.y + b.y) / 2));
+    return _withVertices(next);
+  }
+
+  /// Usuwa narożnik; kształt musi zostać co najmniej trójkątem.
+  Room withoutVertex(int index) {
+    final pts = [...shapeVertices];
+    if (pts.length <= 3 || index < 0 || index >= pts.length) return this;
+    pts.removeAt(index);
+    return _withVertices(pts);
+  }
 
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
-    'x': x,
-    'y': y,
-    'w': w,
-    'h': h,
+    'x': left,
+    'y': top,
+    'w': right - left,
+    'h': bottom - top,
+    'vertices': shapeVertices.map((v) => v.toJson()).toList(),
   };
 
-  factory Room.fromJson(Map<String, dynamic> j) => Room(
-    id: j['id'] as String? ?? '',
-    name: j['name'] as String? ?? 'Pomieszczenie',
-    x: (j['x'] as num?)?.toDouble() ?? 0,
-    y: (j['y'] as num?)?.toDouble() ?? 0,
-    w: (j['w'] as num?)?.toDouble() ?? 0,
-    h: (j['h'] as num?)?.toDouble() ?? 0,
-  );
+  factory Room.fromJson(Map<String, dynamic> j) {
+    final rawVertices = (j['vertices'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(RoomVertex.fromJson)
+        .toList();
+    return Room(
+      id: j['id'] as String? ?? '',
+      name: j['name'] as String? ?? 'Pomieszczenie',
+      x: (j['x'] as num?)?.toDouble() ?? 0,
+      y: (j['y'] as num?)?.toDouble() ?? 0,
+      w: (j['w'] as num?)?.toDouble() ?? 0,
+      h: (j['h'] as num?)?.toDouble() ?? 0,
+      vertices: rawVertices.length >= 3 ? rawVertices : const [],
+    );
+  }
 }
 
 /// Punkt pomiarowy: bieżący odczyt sieci zapisany w konkretnym miejscu.
@@ -140,13 +364,16 @@ class MeasurePoint {
     String? roomId,
     String? roomName,
     bool clearNote = false,
+    bool clearRoom = false,
+    double? x,
+    double? y,
   }) => MeasurePoint(
     id: id,
     time: time,
-    roomId: roomId ?? this.roomId,
+    roomId: clearRoom ? null : roomId ?? this.roomId,
     roomName: roomName ?? this.roomName,
-    x: x,
-    y: y,
+    x: x ?? this.x,
+    y: y ?? this.y,
     note: clearNote ? null : note ?? this.note,
     ssid: ssid,
     bssid: bssid,
@@ -300,7 +527,6 @@ class Survey {
     this.meshView = false,
     List<Room>? rooms,
     List<MeasurePoint>? points,
-    this.photoPath,
     List<NearbyNetwork>? nearby,
     this.nearbyScannedAt,
     Map<String, String>? meshNodeRooms,
@@ -322,9 +548,6 @@ class Survey {
   bool meshView;
   final List<Room> rooms;
   final List<MeasurePoint> points;
-
-  /// Zdjęcie planu w pamięci aplikacji (ścieżka lokalna).
-  String? photoPath;
 
   /// Ostatni skan sąsiednich sieci (Android) zapisany przy pomiarze.
   List<NearbyNetwork> nearby;
@@ -354,7 +577,6 @@ class Survey {
     'meshView': meshView,
     'rooms': rooms.map((r) => r.toJson()).toList(),
     'points': points.map((p) => p.toJson()).toList(),
-    'photoPath': photoPath,
     'nearby': nearby.map((n) => n.toJson()).toList(),
     'nearbyScannedAt': nearbyScannedAt?.toIso8601String(),
     'meshNodeRooms': meshNodeRooms,
@@ -378,7 +600,6 @@ class Survey {
         .whereType<Map<String, dynamic>>()
         .map(MeasurePoint.fromJson)
         .toList(),
-    photoPath: j['photoPath'] as String?,
     nearby: (j['nearby'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
         .map(NearbyNetwork.fromJson)
